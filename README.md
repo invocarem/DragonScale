@@ -1,5 +1,7 @@
 # DragonScale
 
+[![ci](https://github.com/invocarem/DragonScale/actions/workflows/ci.yml/badge.svg)](https://github.com/invocarem/DragonScale/actions/workflows/ci.yml)
+
 Sovereign coding-model benchmark. One prompt, one target directory, a
 deterministic gate **and a deterministic 0-100 score — no LLM judge anywhere
 in the loop.**
@@ -48,34 +50,45 @@ score perfectly. They are used only by the grader's own control tests
 
 **Grading a new model works out of the box:**
 `git clone` → configure a runner → `bench/run.py --scenario flappy-build
---runner opencode --model YOURPROVIDER/model --timeout 3600`.
+--runner foo-ai --foo-ai-launch ~/code/foo-ai/foo-ai.toml --timeout 3600`
+(opencode and jcode work the same way — see Usage).
 
 ## Prerequisites
 
+DragonScale runs on Linux (this checkout: Ubuntu 24.04, Python 3.12) and on
+macOS. On Windows, run everything inside a WSL Linux distribution — the
+`flappy-build` grader needs POSIX PTYs.
+
 - **Python 3.11+** (stdlib only at runtime — zero runtime dependencies).
-  On macOS the system `python3` is 3.9 — use a Homebrew Python
-  (`brew install python@3.14`; the harness calls `.venv/bin/python`,
-  so create the venv with a 3.11+ interpreter).
-- `pytest` (dev only) — `python3.14 -m venv .venv && .venv/bin/pip install -e .[dev]`
+  Ubuntu 24.04 and Debian 12 ship a new enough `python3`; on older distros
+  (Ubuntu 22.04 ships 3.10) install a newer interpreter first (deadsnakes
+  PPA, `uv python install`, or pyenv). The harness always calls
+  `.venv/bin/python`, so create the venv with a 3.11+ interpreter.
+  (macOS: the system `python3` is 3.9 — use a Homebrew Python.)
+- `pytest` (dev only) — `python3 -m venv .venv && .venv/bin/pip install -e .[dev]`
+  (on Ubuntu, `sudo apt install python3-venv` first if `python3 -m venv`
+  reports a missing `ensurepip`)
 - A coding-agent runner, **installed and configured by you** (the bench does
   not install or configure runners):
-  - **opencode** (primary): `npm i -g opencode-ai` — https://opencode.ai/docs
+  - **foo-ai** (the runner used here): install it into the benchmark's
+    virtual environment from its checkout —
+    `.venv/bin/pip install -e ~/code/foo-ai` — or keep foo-ai's own venv
+    and point `FOO_AI_BIN` at its executable
+    (`FOO_AI_BIN=~/code/foo-ai/.venv/bin/foo-ai`).
+  - **opencode**: `npm i -g opencode-ai` — https://opencode.ai/docs
   - **jcode** (fallback): https://github.com/jcode-ai/jcode
-  - **foo-ai**: run `python -m pip install -e .` from the `foo-ai` checkout
-    using the benchmark's virtual environment, or install it separately
-    and point `FOO_AI_BIN` at its executable.
 
   The runner's provider config must define the models you dispatch to
   (e.g. a local MLX server or a cloud gateway). Binary resolution:
   `OPENCODE_BIN` / `JCODE_BIN` / `FOO_AI_BIN` env override, then `PATH`.
-- The `flappy-build` grader uses POSIX PTYs. On Windows, run DragonScale
-  and install the runner inside a WSL Linux distribution.
 
 ## Usage
 
 ```bash
-cd dragonscale
-.venv/bin/python -m pytest          # canonical suite (35 tests; smoke fixtures required)
+cd ~/code/DragonScale
+# canonical suite: 44 tests — 32 pass, 12 skip when the private smoke
+# fixtures (scripts/) are absent, as in this public checkout
+.venv/bin/python -m pytest
 
 # grade an existing directory (smoke / offline); --model stamps the report
 python3 bench/run.py --scenario flappy-build --label smoke-good \
@@ -93,9 +106,9 @@ python3 bench/run.py --scenario flappy-build --label run-ds-001 \
 python3 bench/run.py --scenario flappy-build --label run-jc-001 \
     --runner jcode --provider my-provider --timeout 3600
 
-# foo-ai using a launch file from the local checkout (Windows drive mounted in WSL)
+# foo-ai on Linux, launch file from the local checkout
 .venv/bin/python -m bench.run --scenario flappy-build --label run-foo-001 \
-    --runner foo-ai --foo-ai-launch /mnt/c/code/github/foo-ai/foo-ai.toml --timeout 3600
+    --runner foo-ai --foo-ai-launch ~/code/foo-ai/foo-ai.toml --timeout 3600
 ```
 
 For `foo-ai`, omit `--provider` and `--model` to use its configured defaults.
@@ -106,8 +119,25 @@ its containing directory. The turn auto-approves shell commands via
 the run logs and records the provider and model announced at startup. Foo's
 workspace transcript is saved under `sandbox/.foo-ai/` and ignored by Git.
 
+The binary comes from `FOO_AI_BIN` if set, otherwise from `PATH` — here that
+is `~/code/foo-ai/.venv/bin/foo-ai`, so runs pick up the checkout's current
+build. Pin a different checkout with
+`FOO_AI_BIN=~/code/other-foo-ai/.venv/bin/foo-ai`.
+
 The runner env is sanitized (`HERMES_*` stripped, jcode gets `--no-selfdev`)
 so the bench model never inherits the parent agent's persona or history.
+
+## CI
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs the canonical
+suite on every push and pull request (Ubuntu, Python 3.11 and 3.12): create
+the repo-root `.venv`, `pip install -e .[dev]`, `.venv/bin/python -m pytest`.
+No coding-agent runner or model is involved, and the venv is required
+because `bench/tests` shell out to `.venv/bin/python`.
+
+A public checkout is green with **32 passed, 12 skipped** — the skips are
+the private smoke-fixture controls, which stay manual (along with any real
+model grading).
 
 ## Verdict + Score
 
