@@ -16,6 +16,10 @@ Usage:
   # jcode fallback
   python3 bench/run.py --scenario flappy-build --label run-jc-001 \
       --runner jcode --provider my-provider --timeout 3600
+
+  # foo-ai with a configured provider
+  python3 bench/run.py --scenario flappy-build --label run-foo-001 \
+      --runner foo-ai --provider my-provider --timeout 3600
 """
 
 from __future__ import annotations
@@ -44,12 +48,14 @@ def main():
     ap.add_argument("--scenario", required=True)
     ap.add_argument("--label", required=True)
     ap.add_argument("--prebuilt", help="grade an existing directory instead of dispatching")
-    ap.add_argument("--runner", choices=["jcode", "opencode"], default="opencode")
+    ap.add_argument("--runner", choices=["jcode", "opencode", "foo-ai"], default="opencode")
     ap.add_argument("--provider", default=None,
-                    help="jcode provider profile, or opencode provider name "
-                         "(combined with --model into Provider/Model)")
-    ap.add_argument("--model", help="opencode model name (with --provider, "
-                                    "or full 'Provider/Model' string)")
+                    help="jcode provider profile, foo-ai provider name, or opencode "
+                         "provider name (combined with --model into Provider/Model)")
+    ap.add_argument("--model", help="model name for opencode or foo-ai, or report label "
+                                    "with --prebuilt")
+    ap.add_argument("--foo-ai-launch", type=Path,
+                    help="foo-ai launch TOML file or directory containing foo-ai.toml")
     ap.add_argument("--workdir", help="directory to create for the sandbox "
                                       "(default: runs/<label>/sandbox)")
     ap.add_argument("--seed", type=int, default=42)
@@ -89,12 +95,19 @@ def main():
         if sandbox.exists():
             shutil.rmtree(sandbox)
         shutil.copytree(scenario / "fixture", sandbox)
-        from bench.dispatcher import dispatch_jcode, dispatch_opencode
+        from bench.dispatcher import dispatch_foo_ai, dispatch_jcode, dispatch_opencode
 
+        provider_label = args.provider
         if args.runner == "jcode":
             res = dispatch_jcode(sandbox, scenario / "prompt.md", args.provider,
                                  timeout=args.timeout)
             model_label = model_label or args.provider
+        elif args.runner == "foo-ai":
+            res = dispatch_foo_ai(sandbox, scenario / "prompt.md", args.provider,
+                                  model=args.model, timeout=args.timeout,
+                                  launch=args.foo_ai_launch)
+            provider_label = res["provider"]
+            model_label = res["model"]
         else:
             model = args.model
             if not model:
@@ -106,14 +119,16 @@ def main():
                                     timeout=args.timeout,
                                     max_nudges=args.max_nudges)
             model_label = model
+        stdout = res["stdout"].encode("utf-8")
+        stderr = res["stderr"].encode("utf-8")
         (runs / "dispatch.json").write_text(json.dumps(
-            {"runner": args.runner, "provider": args.provider, "model": model_label,
+            {"runner": args.runner, "provider": provider_label, "model": model_label,
              "workdir": str(sandbox), "exit": res["exit"],
              "nudges": res.get("nudges", 0),
-             "stdout_bytes": len(res["stdout"]), "stderr_bytes": len(res["stderr"])},
+             "stdout_bytes": len(stdout), "stderr_bytes": len(stderr)},
             indent=2))
-        (runs / "dispatch.stdout.log").write_text(res["stdout"])
-        (runs / "dispatch.stderr.log").write_text(res["stderr"])
+        (runs / "dispatch.stdout.log").write_bytes(stdout)
+        (runs / "dispatch.stderr.log").write_bytes(stderr)
 
     from bench.grader import grade, render_markdown
 

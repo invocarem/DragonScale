@@ -1,14 +1,13 @@
 """Dispatch a scenario to a coding agent.
 
-opencode is the PRIMARY runner (Primo's preference — proven, distributed,
-clean one-shot sessions). jcode is retained as a fallback.
+opencode is the primary runner. jcode and foo-ai also support one-shot runs.
 
 Runners are NOT installed by the bench — they must be installed and
 configured by the operator (see README). Binaries resolve via env override
-(OPENCODE_BIN / JCODE_BIN) then PATH; a clear error names the missing tool
+(OPENCODE_BIN / JCODE_BIN / FOO_AI_BIN) then PATH; a clear error names the missing tool
 and how to install it.
 
-Both runners get a SANITIZED environment: all HERMES_* vars are stripped so
+All runners get a SANITIZED environment: all HERMES_* vars are stripped so
 the bench model never inherits the parent agent session's persona/context
 (learned the hard way: jcode ambient mode leaked the full Hermes persona +
 history into a bench request via the environment).
@@ -51,6 +50,7 @@ def _find_binary(name: str, env_var: str) -> str:
         "opencode": "install + configure opencode first (see README): "
                     "`npm i -g opencode-ai` or https://opencode.ai/docs",
         "jcode": "install jcode first (see README): https://github.com/jcode-ai/jcode",
+        "foo-ai": "install foo-ai from its checkout with `python -m pip install -e .` (see README)",
     }.get(name, "install it")
     raise RuntimeError(
         f"{name} not found on PATH (override with {env_var}). {hint}. "
@@ -76,11 +76,12 @@ def _prepare_task(sandbox: Path, prompt_path: Path) -> str:
     return "Read TASK.md in this directory and follow its instructions. Work in this directory."
 
 
-def _run(cmd, cwd, timeout):
+def _run(cmd, cwd, timeout, *, env=None, encoding=None, stdin=None):
     try:
         r = subprocess.run([str(c) for c in cmd], cwd=str(cwd),
                            capture_output=True, text=True, timeout=timeout,
-                           env=clean_env())
+                           env=env if env is not None else clean_env(),
+                           encoding=encoding, stdin=stdin)
         return {"exit": r.returncode, "stdout": r.stdout, "stderr": r.stderr}
     except subprocess.TimeoutExpired:
         return {"exit": -1, "stdout": "", "stderr": f"TIMEOUT {timeout}s"}
@@ -197,3 +198,42 @@ def dispatch_jcode(sandbox: Path, prompt_path: Path, provider: str,
            "--provider-profile", provider, "run", "--json", "--quiet",
            "--trace", "--no-selfdev", "-C", str(sandbox), prompt]
     return _run(cmd, sandbox, timeout)
+
+
+def dispatch_foo_ai(sandbox: Path, prompt_path: Path, provider: str | None = None,
+                    model: str | None = None, timeout: int = 3600,
+                    launch: Path | None = None) -> dict:
+    """Run a single non-interactive foo-ai turn in the benchmark workspace."""
+    binary = Path(_find_binary("foo-ai", "FOO_AI_BIN")).resolve()
+    sandbox = sandbox.resolve()
+    msg = _prepare_task(sandbox, prompt_path)
+    # Foo persists its transcript and lock in the workspace. Keep them out
+    # of the agent's commits and the grader's working tree check.
+    with (sandbox / ".gitignore").open("ab") as ignore:
+        ignore.write(b"\n/.foo-ai/\n")
+
+    cmd = [binary, "--workspace", sandbox, "--yes", "--no-notify",
+           "--no-show-thinking", "--no-verbose"]
+    if provider:
+        cmd += ["--provider", provider]
+    if launch is not None:
+        cmd += ["--launch", launch.expanduser().resolve()]
+
+    env = clean_env()
+    env["PYTHONIOENCODING"] = "utf-8"
+    if model:
+        env["FOO_AI_MODEL"] = model
+    result = _run([*cmd, msg], sandbox, timeout, env=env, encoding="utf-8",
+                  stdin=subprocess.DEVNULL)
+
+    result["provider"] = provider or env.get("FOO_AI_PROVIDER")
+    result["model"] = env.get("FOO_AI_MODEL")
+    for line in result["stdout"].splitlines():
+        if line.startswith("Foo AI · "):
+            _, _, identity = line.partition(" · ")
+            selected_provider, sep, selected_model = identity.partition(" · ")
+            if sep:
+                result["provider"] = selected_provider
+                result["model"] = selected_model
+                break
+    return result

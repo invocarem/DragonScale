@@ -4,7 +4,10 @@ runs/
 data/
 __pycache__/
 *.pyc
+*.egg-info/
 .DS_Store
+# foo-ai writes its transcript + launch lock into the CWD it's launched from
+.foo-ai/
 scripts/smoke_good/
 scripts/smoke_broken/
 scripts/smoke_broken_seeded/

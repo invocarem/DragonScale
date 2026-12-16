@@ -1055,7 +1055,7 @@ def grade(sandbox: Path, scenario: Path, label: str, seed: int = 42,
     dispatch_log = sandbox.parent / "dispatch.stdout.log"
     if dispatch_log.exists():
         from bench import trace
-        report["trace"] = trace.summarize(dispatch_log.read_text(errors="replace"))
+        report["trace"] = trace.summarize(dispatch_log.read_text(encoding="utf-8", errors="replace"))
     else:
         report["trace"] = None
 

@@ -5,8 +5,12 @@ No live dispatch — checks clean_env() and the command shapes only.
 
 import inspect
 import os
+import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
@@ -14,11 +18,12 @@ from bench import dispatcher
 from bench.dispatcher import clean_env, dispatch_jcode, dispatch_opencode
 
 
-def test_clean_env_strips_hermes():
-    os.environ["HERMES_SESSION_KEY"] = "leak"
+def test_clean_env_strips_hermes(monkeypatch):
+    monkeypatch.setenv("HERMES_SESSION_KEY", "leak")
     env = clean_env()
     assert "HERMES_SESSION_KEY" not in env
-    assert "PATH" in env and "HOME" in env
+    assert env["PATH"] == os.environ["PATH"]
+    assert env.get("HOME") == os.environ.get("HOME")
 
 
 def test_opencode_cmd_shape():
@@ -113,6 +118,48 @@ def test_jcode_fallback_has_no_selfdev():
     assert "--no-selfdev" in inspect.getsource(dispatch_jcode)
 
 
+@pytest.mark.parametrize("provider, model", [("bench", "org/custom"), (None, None)])
+def test_dispatch_foo_ai(monkeypatch, tmp_path, provider, model):
+    binary = tmp_path / "foo-ai"
+    binary.touch()
+    monkeypatch.setenv("FOO_AI_BIN", str(binary))
+    monkeypatch.setenv("FOO_AI_MODEL", "env-model")
+    monkeypatch.setenv("HERMES_SESSION_KEY", "parent-session")
+    monkeypatch.chdir(tmp_path)
+    sandbox = tmp_path / "sandbox space"
+    sandbox.mkdir()
+    (sandbox / ".gitignore").write_bytes(b"/existing/")
+    prompt = tmp_path / "prompt.md"
+    prompt.write_bytes(b"# task\n")
+    launch = tmp_path / "launch config.toml"
+    launch.touch()
+
+    def fake_run(cmd, **kwargs):
+        assert cmd == [str(binary), "--workspace", str(sandbox), "--yes", "--no-notify",
+                       "--no-show-thinking", "--no-verbose",
+                       *(["--provider", provider] if provider else []),
+                       "--launch", str(launch),
+                       "Read TASK.md in this directory and follow its instructions. Work in this directory."]
+        assert kwargs["cwd"] == str(sandbox)
+        assert kwargs["stdin"] == subprocess.DEVNULL
+        assert kwargs["timeout"] == 11
+        assert kwargs["encoding"] == "utf-8"
+        assert kwargs["env"]["PYTHONIOENCODING"] == "utf-8"
+        assert kwargs["env"]["FOO_AI_MODEL"] == (model or "env-model")
+        assert "HERMES_SESSION_KEY" not in kwargs["env"]
+        assert (sandbox / "TASK.md").read_bytes() == prompt.read_bytes()
+        assert (sandbox / ".gitignore").read_bytes() == b"/existing/\n/.foo-ai/\n"
+        return SimpleNamespace(returncode=0, stdout="Foo AI · selected · model-id\n",
+                               stderr="")
+
+    monkeypatch.setattr(dispatcher.subprocess, "run", fake_run)
+    result = dispatcher.dispatch_foo_ai(sandbox, prompt, provider, model, timeout=11,
+                                        launch=Path(launch.name))
+    assert result == {"exit": 0, "stdout": "Foo AI · selected · model-id\n", "stderr": "",
+                      "provider": "selected", "model": "model-id"}
+    assert os.environ["FOO_AI_MODEL"] == "env-model"
+
+
 def test_find_binary_env_override(monkeypatch, tmp_path):
     fake = tmp_path / "opencode"
     fake.write_text("#!/bin/sh\necho fake\n")
@@ -122,12 +169,12 @@ def test_find_binary_env_override(monkeypatch, tmp_path):
 
 
 def test_find_binary_path_lookup(monkeypatch, tmp_path):
-    fake = tmp_path / "jcode"
+    fake = tmp_path / ("jcode.exe" if os.name == "nt" else "jcode")
     fake.write_text("#!/bin/sh\necho fake\n")
     fake.chmod(0o755)
     monkeypatch.delenv("JCODE_BIN", raising=False)
     monkeypatch.setenv("PATH", str(tmp_path))
-    assert dispatcher._find_binary("jcode", "JCODE_BIN") == str(fake)
+    assert Path(dispatcher._find_binary("jcode", "JCODE_BIN")) == fake
 
 
 def test_find_binary_missing_raises_clear_error(monkeypatch, tmp_path):

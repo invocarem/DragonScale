@@ -26,7 +26,7 @@ scenarios/<name>/
   hidden/            # harness-owned grading suite (exact-value + determinism)
 bench/
   run.py             # CLI: dispatch + grade
-  dispatcher.py      # opencode (primary) / jcode (fallback) one-shot runner
+  dispatcher.py      # opencode, jcode, and foo-ai runners
   solver.py          # passability BFS + growing-horizon probe + replay
   grader.py          # gates, deterministic score, report
   trace.py           # tool-call log parser (diagnostic)
@@ -61,10 +61,15 @@ score perfectly. They are used only by the grader's own control tests
   not install or configure runners):
   - **opencode** (primary): `npm i -g opencode-ai` — https://opencode.ai/docs
   - **jcode** (fallback): https://github.com/jcode-ai/jcode
+  - **foo-ai**: run `python -m pip install -e .` from the `foo-ai` checkout
+    using the benchmark's virtual environment, or install it separately
+    and point `FOO_AI_BIN` at its executable.
 
   The runner's provider config must define the models you dispatch to
   (e.g. a local MLX server or a cloud gateway). Binary resolution:
-  `OPENCODE_BIN` / `JCODE_BIN` env override, then `PATH`.
+  `OPENCODE_BIN` / `JCODE_BIN` / `FOO_AI_BIN` env override, then `PATH`.
+- The `flappy-build` grader uses POSIX PTYs. On Windows, run DragonScale
+  and install the runner inside a WSL Linux distribution.
 
 ## Usage
 
@@ -87,7 +92,19 @@ python3 bench/run.py --scenario flappy-build --label run-ds-001 \
 # jcode fallback
 python3 bench/run.py --scenario flappy-build --label run-jc-001 \
     --runner jcode --provider my-provider --timeout 3600
+
+# foo-ai using a launch file from the local checkout (Windows drive mounted in WSL)
+.venv/bin/python -m bench.run --scenario flappy-build --label run-foo-001 \
+    --runner foo-ai --foo-ai-launch /mnt/c/code/github/foo-ai/foo-ai.toml --timeout 3600
 ```
+
+For `foo-ai`, omit `--provider` and `--model` to use its configured defaults.
+Use `--provider NAME` to select a profile and `--model NAME` to override its
+model for the benchmark process. `--foo-ai-launch` accepts the launch TOML or
+its containing directory. The turn auto-approves shell commands via
+`--yes` and disables notifications. DragonScale captures the CLI output in
+the run logs and records the provider and model announced at startup. Foo's
+workspace transcript is saved under `sandbox/.foo-ai/` and ignored by Git.
 
 The runner env is sanitized (`HERMES_*` stripped, jcode gets `--no-selfdev`)
 so the bench model never inherits the parent agent's persona or history.
