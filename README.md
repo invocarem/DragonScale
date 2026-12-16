@@ -170,6 +170,10 @@ Tool-call trace (calls, failures by tool, tokens) is a diagnostic column —
 never a score. Speed is not graded (1 AI second = 1 human hour; slow-correct
 beats fast-wrong).
 
+Passability and replay run headlessly with the scenario's default 80×24
+viewport. The solver report records the dimensions returned by each level's
+controller. Human-play scoring uses separate PTY probes.
+
 ## Controls
 
 - `smoke_good` (reference impl) — must PASS, deterministic score.

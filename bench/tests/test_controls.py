@@ -56,13 +56,11 @@ def test_smoke_good_lc_probe_cached_module():
     assert hp1["ok"] and hp2["ok"]
 
 
-def test_solver_keeps_sandbox_on_path_for_lazy_imports(tmp_path):
-    """Regression: a controller that lazily `from game.core import X`
-    inside reset()/step() must still solve. The old code purged game.*
-    from sys.modules and popped the sandbox off sys.path IMMEDIATELY
-    after import, so the lazy import inside solve_all -> reset() raised
-    ModuleNotFoundError (35B v4: 'solver could not load the game')."""
+def test_solver_uses_default_viewport_and_keeps_lazy_imports(tmp_path, monkeypatch):
+    """The headless worker uses the default viewport and supports lazy imports."""
     from bench.grader import solve_via_import
+    monkeypatch.setenv("COLUMNS", "132")
+    monkeypatch.setenv("LINES", "44")
     # Tiny sandbox: a game package whose controller lazily imports core.
     g = tmp_path / "game"
     g.mkdir()
@@ -79,22 +77,32 @@ def test_solver_keeps_sandbox_on_path_for_lazy_imports(tmp_path):
         "          Level(1.60, 24.0, -11.0, 7, 22, 11)]\n"
         "def step_world(w, a):\n    return w\n")
     (g / "controller.py").write_text(
-        "from game.core import TICK_RATE\n"
+        "import shutil\n"
+        "import sys\n"
+        "print('game import diagnostic')\n"
         "class GameController:\n"
         "    def __init__(self):\n"
         "        from game.core import BIRD_X  # lazy, called at runtime\n"
+        "        assert not any(s.isatty() for s in (sys.stdin, sys.stdout, sys.stderr))\n"
         "        self.bird_x = BIRD_X\n"
+        "        self.width, self.height = shutil.get_terminal_size()\n"
         "    def reset(self, level=0, seed=None):\n"
         "        from game.core import PIPE_WIDTH  # lazy in reset()\n"
         "        self.pipe_width = PIPE_WIDTH\n"
+        "        self.tick = 0\n"
         "    def state(self):\n"
-        "        return {'status': 'RUNNING', 'bird': {'y': 1.0, 'velocity': 0.0},\n"
-        "                'pipes': [], 'score': 0, 'tick': 0, 'height': 24}\n"
+        "        return {'status': 'LEVEL_COMPLETE' if self.tick else 'RUNNING',\n"
+        "                'bird': {'y': 12.0, 'velocity': 0.0}, 'pipes': [],\n"
+        "                'score': self.tick, 'tick': self.tick,\n"
+        "                'width': self.width, 'height': self.height}\n"
         "    def step(self, action='NONE'):\n"
+        "        self.tick += 1\n"
         "        return self.state()\n")
     res = solve_via_import(tmp_path, seed=42)
-    assert "import_error" not in res, res
-    assert "solver_error" not in res, res
+    assert set(res) == {"level_0", "level_1", "level_2", "level_3"}, res
+    for level in res.values():
+        assert level["viewport"] == {"width": 80, "height": 24}
+        assert level["passable"] and level["replay_ok"]
 
 
 @smoke

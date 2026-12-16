@@ -23,12 +23,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 VENV_PY = ROOT / ".venv" / "bin" / "python"
+SOLVER_WIDTH = 80
+SOLVER_HEIGHT = 24
 
 
-def _run(cmd, cwd=None, env=None, timeout=600):
+def _run(cmd, cwd=None, env=None, timeout=600, *, headless=False):
     try:
         r = subprocess.run([str(c) for c in cmd], cwd=str(cwd) if cwd else None,
-                           env=env, capture_output=True, text=True, timeout=timeout)
+                           env=env, capture_output=True, text=True, timeout=timeout,
+                           input="" if headless else None,
+                           start_new_session=headless)
         return {"exit": r.returncode, "output": r.stdout, "stderr": r.stderr}
     except subprocess.TimeoutExpired:
         return {"exit": -1, "output": "", "stderr": f"TIMEOUT {timeout}s"}
@@ -97,33 +101,22 @@ def git_info(sandbox: Path):
 
 
 def solve_via_import(sandbox: Path, seed: int):
-    """Import the model's package and run the solver. Isolated import env."""
-    from bench import solver  # local import to keep grader self-contained
-
-    sys.path.insert(0, str(sandbox))
-    try:
+    """Run the solver with the scenario's default viewport in a headless worker."""
+    sandbox = sandbox.resolve()
+    # A separate session and pipes hide the caller's TTY. Set the fallback
+    # dimensions for games that consult shutil.get_terminal_size() headlessly.
+    env = dict(os.environ, COLUMNS=str(SOLVER_WIDTH), LINES=str(SOLVER_HEIGHT))
+    with tempfile.TemporaryDirectory(prefix="ds_solver_") as workdir:
+        result_path = Path(workdir) / "result.json"
+        result = _run([sys.executable, "-I", "-B", ROOT / "bench" / "solver.py",
+                       sandbox, seed, result_path], cwd=sandbox, env=env, headless=True)
+        if result["exit"] != 0:
+            detail = (result["stderr"].strip() or result["output"].strip())[-2000:]
+            return {"solver_error": f"worker exit {result['exit']}: {detail}"}
         try:
-            import game.core as core
-            from game.controller import GameController
-        except Exception as e:  # noqa: BLE001
-            return {"import_error": f"{type(e).__name__}: {e}"}
-
-        # Keep the sandbox on sys.path (and game.* in sys.modules) for the
-        # WHOLE solve. A model's controller may lazily `from game.core import
-        # X` inside reset()/step() (35B v4: _get_level at controller.py:207).
-        # The purge below exists to prevent cross-sandbox contamination and
-        # must run AFTER the solve — running it before would make that lazy
-        # import fail with ModuleNotFoundError and grade a perfect game as
-        # 'solver could not load the game'.
-        try:
-            factory = GameController
-            return solver.solve_all(core, factory, seed=seed)
-        except Exception as e:  # noqa: BLE001
-            return {"solver_error": f"{type(e).__name__}: {e}"}
-    finally:
-        sys.path.pop(0)
-        for k in [k for k in list(sys.modules) if k == "game" or k.startswith("game.")]:
-            del sys.modules[k]
+            return json.loads(result_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            return {"solver_error": f"could not read worker result: {exc}"}
 
 
 # --------------------------------------------------------------------------
@@ -1204,11 +1197,14 @@ def render_markdown(report: dict) -> str:
         lines += [f"## Solver: ERROR {sol.get('import_error') or sol.get('solver_error')}", ""]
     else:
         lines += ["## Solver (passability + replay)", ""]
-        lines += ["| level | passable | path | replay | final status | score | probe |",
-                  "|-------|----------|------|--------|--------------|-------|-------|"]
+        lines += ["| level | viewport | passable | path | replay | final status | score | probe |",
+                  "|-------|----------|----------|------|--------|--------------|-------|-------|"]
         for lv in ("level_0", "level_1", "level_2", "level_3"):
             s = sol[lv]
-            lines += [f"| {lv} | {s['passable']} | {s['path_len']} | {s['replay_ok']} | "
+            viewport = s.get("viewport", {})
+            width, height = viewport.get("width"), viewport.get("height")
+            size = f"{width}×{height}" if width is not None and height is not None else "—"
+            lines += [f"| {lv} | {size} | {s['passable']} | {s['path_len']} | {s['replay_ok']} | "
                       f"{s.get('final_status')} | {s.get('final_score')} | "
                       f"{s.get('probe_ticks')} ticks → {s.get('probe_ended')} |"]
         lines += [""]

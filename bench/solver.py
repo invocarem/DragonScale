@@ -22,6 +22,10 @@ prove that a level is actually completable:
 
 from __future__ import annotations
 
+import json
+import sys
+from pathlib import Path
+
 BAND = 13.5  # hover target when no pipe is approaching
 MAX_TICKS = 3000
 MAX_HORIZON_ITERATIONS = 14
@@ -176,6 +180,7 @@ def solve_level(module, factory, level_idx, seed):
 
     result = {
         "level": level_idx,
+        "viewport": {"width": st0.get("width"), "height": st0["height"]},
         "probe_ticks": len(events),
         "probe_ended": events[-1]["status"] if events else "no-events",
         "probe_final_score": events[-1]["score"] if events else 0,
@@ -212,3 +217,24 @@ def solve_level(module, factory, level_idx, seed):
 
 def solve_all(module, factory, levels=(0, 1, 2, 3), seed=42):
     return {f"level_{lv}": solve_level(module, factory, lv, seed) for lv in levels}
+
+
+def _solve_sandbox(sandbox: str, seed: int) -> dict:
+    """Keep the sandbox importable throughout the worker's probe and replay."""
+    sys.path.insert(0, sandbox)
+    try:
+        import game.core as core
+        from game.controller import GameController
+    except Exception as exc:  # noqa: BLE001
+        return {"import_error": f"{type(exc).__name__}: {exc}"}
+
+    try:
+        return solve_all(core, GameController, seed=seed)
+    except Exception as exc:  # noqa: BLE001
+        return {"solver_error": f"{type(exc).__name__}: {exc}"}
+
+
+if __name__ == "__main__":
+    sandbox, seed_arg, result_path = sys.argv[1:]
+    result = _solve_sandbox(sandbox, int(seed_arg))
+    Path(result_path).write_text(json.dumps(result), encoding="utf-8")
