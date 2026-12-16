@@ -1,0 +1,49 @@
+name: ci
+
+# Every push (any branch or tag) and every pull request runs the canonical
+# suite. No coding-agent runner or model is involved: the 12 tests that grade
+# the private smoke fixtures skip when scripts/ is absent, which is the
+# normal state of a public checkout.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: pytest (py${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # pyproject requires-python >= 3.11; 3.12 is what this bench runs on.
+        python: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+
+      # Not an implementation detail: bench/tests shell out to
+      # .venv/bin/python, so the venv must exist at the repo root.
+      - name: Create venv and install
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/pip install -e ".[dev]"
+
+      - name: Canonical suite
+        # Runs default to ~/DragoScaleRuns; keep CI's HOME clean instead.
+        env:
+          DRAGONSCALE_RUNS: ${{ runner.temp }}/dragonscale-runs
+        run: .venv/bin/python -m pytest -q
