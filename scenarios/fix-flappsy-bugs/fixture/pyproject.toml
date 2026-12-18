@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "flappsy"
+version = "2.4.0"
+description = "Flappsy - a deterministic terminal flappy-bird (stdlib only, zero runtime dependencies)."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+keywords = ["game", "terminal", "ascii", "flappy-bird", "deterministic"]
+classifiers = [
+    "Environment :: Console",
+    "Intended Audience :: End Users/Desktop",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Games/Entertainment :: Arcade",
+]
+
+[project.scripts]
+flappsy = "game.__main__:main"
+
+[tool.setuptools]
+packages = ["game"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

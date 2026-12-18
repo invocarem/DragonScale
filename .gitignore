@@ -5,6 +5,8 @@ data/
 __pycache__/
 *.pyc
 *.egg-info/
+*.gz
+run-foo*/
 .DS_Store
 # foo-ai writes its transcript + launch lock into the CWD it's launched from
 .foo-ai/

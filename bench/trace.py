@@ -98,6 +98,10 @@ def extract_events(text: str) -> list:
     return events
 
 
+def _count(value):
+    return type(value) is int and value >= 0
+
+
 def _extract_tokens(text: str):
     """Collect usage dicts at any depth; return the LAST seen (final usage).
 
@@ -108,9 +112,10 @@ def _extract_tokens(text: str):
 
     def walk(node):
         if isinstance(node, dict):
-            if "prompt_tokens" in node and isinstance(node.get("prompt_tokens"), int):
-                found.append({"in": node["prompt_tokens"],
-                              "out": node.get("completion_tokens")})
+            prompt = node.get("prompt_tokens", node.get("input_tokens"))
+            completion = node.get("completion_tokens", node.get("output_tokens"))
+            if _count(prompt):
+                found.append({"in": prompt, "out": completion if _count(completion) else None})
             for v in node.values():
                 walk(v)
         elif isinstance(node, list):
@@ -118,7 +123,7 @@ def _extract_tokens(text: str):
                 walk(v)
 
     for line in text.splitlines():
-        if "prompt_tokens" not in line:
+        if "prompt_tokens" not in line and "input_tokens" not in line:
             continue
         try:
             obj = json.loads(line)
@@ -135,8 +140,43 @@ def _regex_fallback(text: str):
     return {k: v for k, v in counts.items() if v > 0}
 
 
-def summarize(text: str) -> dict:
-    tokens = _extract_tokens(text)
+def _opencode_steps(text):
+    for line in text.splitlines():
+        if "step_finish" not in line:
+            continue
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(event, dict) or event.get("type") != "step_finish":
+            continue
+        part = event.get("part")
+        usage = part.get("tokens") if isinstance(part, dict) else None
+        if not isinstance(usage, dict):
+            continue
+        cache = usage.get("cache") or {}
+        if not isinstance(cache, dict):
+            continue
+        inputs = [usage.get("input"), cache.get("read", 0), cache.get("write", 0)]
+        outputs = [usage.get("output"), usage.get("reasoning", 0)]
+        if all(_count(n) for n in inputs + outputs):
+            yield sum(inputs), sum(outputs)
+
+
+def summarize(text: str, stderr: str = "", runner: str | None = None) -> dict:
+    if runner == "foo-ai":
+        steps = [(int(a), int(b)) for a, b in re.findall(
+            r"^context [^\r\n]*?usage total (\d+) (\d+)\b", stderr, re.MULTILINE)]
+    else:
+        steps = list(_opencode_steps(text))
+    if steps:
+        tokens = {"in": sum(a for a, _ in steps), "out": sum(b for _, b in steps)}
+        scope = "1 reported step" if len(steps) == 1 else f"{len(steps)} reported steps"
+    else:
+        tokens = _extract_tokens(text) or _extract_tokens(stderr)
+        scope = "last usage record" if tokens else None
+    total = tokens["in"] + tokens["out"] if tokens and tokens["out"] is not None else None
+    usage = {"tokens": tokens, "token_scope": scope, "total_tokens": total}
     events = extract_events(text)
     if events:
         calls = Counter()
@@ -150,12 +190,12 @@ def summarize(text: str) -> dict:
             "total_calls": len(events),
             "calls_by_tool": dict(calls),
             "failures_by_tool": dict(fails),
-            "tokens": tokens,
+            **usage,
         }
     return {
         "parser": "regex",
         "total_calls": None,
         "calls_by_tool": _regex_fallback(text),
         "failures_by_tool": {},
-        "tokens": tokens,
+        **usage,
     }

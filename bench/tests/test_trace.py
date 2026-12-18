@@ -53,3 +53,28 @@ def test_regex_fallback():
     s = trace.summarize("called bash twice and read_file once")
     assert s["parser"] == "regex"
     assert s["calls_by_tool"]["bash"] >= 1
+
+
+def test_foo_usage_across_requests():
+    stderr = ("context 2.1K/1M · usage total 2150 49 · cache 98.98%\n"
+              "context 4.4K/1M · usage total 4435 75 · cache 48.34%\n")
+    s = trace.summarize("usage total 99 99", stderr, "foo-ai")
+    assert s["tokens"] == {"in": 6585, "out": 124}
+    assert s["total_tokens"] == 6709
+    assert s["token_scope"] == "2 reported steps"
+
+
+def test_opencode_step_totals():
+    step = ('{"type":"step_finish","part":{"tokens":{"input":10,"output":5,'
+            '"reasoning":2,"cache":{"read":7,"write":1}}}}\n')
+    s = trace.summarize(step + '{"type":"step_finish"}\n' + step)
+    assert s["tokens"] == {"in": 36, "out": 14}
+    assert s["total_tokens"] == 50
+
+
+def test_generic_usage_scope_and_missing_counts():
+    s = trace.summarize('{"input_tokens":4}\n{"input_tokens":7,"output_tokens":2}')
+    assert s["token_scope"] == "last usage record"
+    assert s["total_tokens"] == 9
+    assert trace.summarize('{"prompt_tokens":5}')["total_tokens"] is None
+    assert trace.summarize("")["total_tokens"] is None

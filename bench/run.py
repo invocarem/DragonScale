@@ -29,6 +29,7 @@ import json
 import os
 import shutil
 import sys
+from time import perf_counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -65,6 +66,8 @@ def main():
                          "prompt until the model says JOB COMPLETE "
                          "(0 = one-shot, no nudging)")
     args = ap.parse_args()
+    started = perf_counter()
+    dispatch_seconds = None
 
     scenario = ROOT / "scenarios" / args.scenario
     if not scenario.is_dir():
@@ -98,6 +101,7 @@ def main():
         from bench.dispatcher import dispatch_foo_ai, dispatch_jcode, dispatch_opencode
 
         provider_label = args.provider
+        dispatch_started = perf_counter()
         if args.runner == "jcode":
             res = dispatch_jcode(sandbox, scenario / "prompt.md", args.provider,
                                  timeout=args.timeout)
@@ -119,11 +123,13 @@ def main():
                                     timeout=args.timeout,
                                     max_nudges=args.max_nudges)
             model_label = model
+        dispatch_seconds = perf_counter() - dispatch_started
         stdout = res["stdout"].encode("utf-8")
         stderr = res["stderr"].encode("utf-8")
         (runs / "dispatch.json").write_text(json.dumps(
             {"runner": args.runner, "provider": provider_label, "model": model_label,
              "workdir": str(sandbox), "exit": res["exit"],
+             "duration_seconds": dispatch_seconds,
              "nudges": res.get("nudges", 0),
              "stdout_bytes": len(stdout), "stderr_bytes": len(stderr)},
             indent=2))
@@ -140,10 +146,20 @@ def main():
                          and args.prebuilt.replace("\\", "/").startswith("scripts/")) \
         else "model"
 
+    grading_started = perf_counter()
     report = grade(sandbox, scenario, args.label, seed=args.seed, model=model_label,
                    kind=kind)
+    grading_seconds = perf_counter() - grading_started
+    if not args.prebuilt:
+        from bench import trace
+        report["trace"] = trace.summarize(res["stdout"], res["stderr"], args.runner)
+    report["timing"] = {
+        "dispatch_seconds": dispatch_seconds,
+        "grading_seconds": grading_seconds,
+        "total_seconds": perf_counter() - started,
+    }
     (runs / "report.json").write_text(json.dumps(report, indent=2))
-    (runs / "report.md").write_text(render_markdown(report))
+    (runs / "report.md").write_text(render_markdown(report), encoding="utf-8")
 
     if kind == "control":
         # Controls (smoke fixtures): the verdict is the load-bearing

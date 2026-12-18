@@ -177,7 +177,10 @@ def dispatch_opencode(sandbox: Path, prompt_path: Path, model: str,
         nudge_cmd = [_find_binary("opencode", "OPENCODE_BIN"),
                      "run", "--format", "json", "-m", model,
                      "--agent", "build", "--dir", str(sandbox),
-                     "-s", session_id, NUDGE_MESSAGE]
+                     "-s", session_id,
+                     ("Continue the task in TASK.md from the current working tree. "
+                      "Run the tests and commit. When done, end with JOB COMPLETE"
+                      if prompt_path.parent.name != "flappy-build" else NUDGE_MESSAGE)]
         nudge = _run(nudge_cmd, sandbox, timeout)
         result["stdout"] += nudge["stdout"]
         result["stderr"] += nudge["stderr"]

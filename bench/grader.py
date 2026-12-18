@@ -6,7 +6,6 @@ Everything else (visible tests, model's own tests, trace) is diagnostic.
 
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import json
 import os
@@ -16,7 +15,6 @@ import struct
 import subprocess
 import sys
 import tempfile
-import termios
 import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
@@ -46,9 +44,12 @@ def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()[:12]
 
 
-def _pytest_result(sandbox: Path, test_path: Path, timeout=600):
+def _pytest_result(sandbox: Path, test_path: Path, timeout=600, *, details=False, seed=None):
     env = dict(os.environ)
     env["PYTHONPATH"] = str(sandbox)
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    if seed is not None:
+        env["DRAGONSCALE_SEED"] = str(seed)
     # Robust counting. pytest 9.1.1 with `-q --no-header` on a piped/non-tty
     # stdout does NOT emit the "N passed in Xs" summary line (observed on the
     # model's own suite: last line is just "...[100%]"), so the old regex
@@ -58,9 +59,13 @@ def _pytest_result(sandbox: Path, test_path: Path, timeout=600):
     # pytest builds that can't emit XML.
     import tempfile
     import xml.etree.ElementTree as ET
-    jxml = Path(tempfile.mkstemp(prefix="ds_pytest_", suffix=".xml")[1])
+    fd, name = tempfile.mkstemp(prefix="ds_pytest_", suffix=".xml")
+    os.close(fd)
+    jxml = Path(name)
+    cases = {}
     try:
-        r = _run([VENV_PY, "-m", "pytest", str(test_path), "-q", "--no-header",
+        python = VENV_PY if Path(VENV_PY).is_file() else sys.executable
+        r = _run([python, "-m", "pytest", str(test_path), "-q", "--no-header",
                   "-p", "no:cacheprovider", "--tb=line", "--junitxml", str(jxml)],
                  cwd=test_path.parent, env=env, timeout=timeout)
         out = r["output"]
@@ -71,6 +76,20 @@ def _pytest_result(sandbox: Path, test_path: Path, timeout=600):
                 root = ET.parse(jxml).getroot()
                 tcs = root.findall(".//testcase")
                 if tcs:
+                    if details:
+                        for tc in tcs:
+                            failure = tc.find("failure")
+                            if failure is not None:
+                                msg = failure.get("message", "")
+                                status = ("assertion" if msg.startswith(("assert ", "AssertionError"))
+                                          or "\nassert " in msg else "failure")
+                            elif tc.find("error") is not None:
+                                status = "error"
+                            elif tc.find("skipped") is not None:
+                                status = "skipped"
+                            else:
+                                status = "passed"
+                            cases[tc.get("name")] = status
                     failed = sum(1 for tc in tcs if tc.find("failure") is not None)
                     errors = sum(1 for tc in tcs if tc.find("error") is not None)
                     passed = len(tcs) - failed - errors
@@ -82,7 +101,8 @@ def _pytest_result(sandbox: Path, test_path: Path, timeout=600):
             failed = int(m.group(1)) if (m := re.search(r"(\d+) failed", out)) else 0
             errors = int(m.group(1)) if (m := re.search(r"(\d+) error", out)) else 0
         return {"passed": passed, "failed": failed, "errors": errors,
-                "exit": r["exit"], "tail": out[-4000:]}
+                "exit": r["exit"], "tail": out[-4000:],
+                **({"cases": cases} if details else {})}
     finally:
         try:
             jxml.unlink(missing_ok=True)
@@ -560,7 +580,9 @@ def _human_play_smoke(sandbox: Path) -> dict:
     games overflow. Proves: curses/keyboard init, a live key loop, time
     progression, a working quit path, and that the screen fits the terminal.
     """
+    import fcntl
     import pty
+    import termios
     import select
     import time
 
@@ -1014,6 +1036,14 @@ def grade(sandbox: Path, scenario: Path, label: str, seed: int = 42,
 
     report["git"] = git_info(sandbox)
 
+    if scenario.name == "knuth-exact-cover":
+        from bench.exact_cover import grade_exact_cover
+        return grade_exact_cover(sandbox, scenario, report)
+
+    if scenario.name == "fix-flappsy-bugs":
+        from bench.repair import grade_repairs
+        return grade_repairs(sandbox, scenario, report)
+
     visible = _pytest_result(sandbox, scenario / "fixture" / "tests" / "test_contract.py")
     report["visible_tests"] = {"passed": visible["passed"], "failed": visible["failed"],
                                "errors": visible["errors"], "exit": visible["exit"],
@@ -1044,13 +1074,7 @@ def grade(sandbox: Path, scenario: Path, label: str, seed: int = 42,
     # Packaging / harness integration: pyproject, README, clean import.
     report["packaging"] = _packaging_check(sandbox)
 
-    # Trace (only when a dispatch happened)
-    dispatch_log = sandbox.parent / "dispatch.stdout.log"
-    if dispatch_log.exists():
-        from bench import trace
-        report["trace"] = trace.summarize(dispatch_log.read_text(encoding="utf-8", errors="replace"))
-    else:
-        report["trace"] = None
+    report["trace"] = None  # The runner attaches the current dispatch's trace.
 
     # Deterministic numeric score (rubric, no LLM)
     report["score"] = compute_score(report)
@@ -1108,11 +1132,40 @@ def grade(sandbox: Path, scenario: Path, label: str, seed: int = 42,
     return report
 
 
+def _duration(seconds: float) -> str:
+    minutes, seconds = divmod(round(seconds, 2), 60)
+    hours, minutes = divmod(int(minutes), 60)
+    prefix = f"{hours}h " if hours else ""
+    if hours or minutes:
+        prefix += f"{minutes}m "
+    return f"{prefix}{seconds:.2f}s"
+
+
 def render_markdown(report: dict) -> str:
     lines = [f"# DragonScale run: {report['label']}",
              f"`{report['timestamp']}` · seed {report['seed']}",
              f"**Model under test:** {report.get('model') or 'unknown'}",
              ""]
+    timing = report.get("timing")
+    tr = report.get("trace")
+    if timing or tr:
+        lines.append("## Run metrics")
+        if timing:
+            lines.append(f"- Total elapsed: {_duration(timing['total_seconds'])}")
+            if timing["dispatch_seconds"] is not None:
+                lines.append(f"- Model run: {_duration(timing['dispatch_seconds'])}")
+            lines.append(f"- Grading: {_duration(timing['grading_seconds'])}")
+        if tr:
+            tokens = tr.get("tokens")
+            if tokens and tokens.get("out") is not None:
+                total = tokens["in"] + tokens["out"]
+                lines.append(f"- Tokens ({tr.get('token_scope', 'reported')}): {total:,} total "
+                             f"({tokens['in']:,} input, {tokens['out']:,} output)")
+            elif tokens:
+                lines.append(f"- Tokens: {tokens['in']:,} input, output unavailable")
+            else:
+                lines.append("- Tokens: unavailable")
+        lines.append("")
     sc = report.get("score", {})
     reasons = report["verdict"]["reasons"]
     if report.get("kind") == "control":
@@ -1140,6 +1193,15 @@ def render_markdown(report: dict) -> str:
     for k, v in sc.get("components", {}).items():
         lines += [f"- {k}: {v}"]
     lines += [""]
+    if "repairs" in report:
+        lines += ["## Repair results", "", f"Scenario: `{report['scenario']}`", "",
+                  "| Defect | Fixed | Caught by new tests |",
+                  "|---|---|---|"]
+        for name, row in report["repairs"].items():
+            fixed = "Yes" if row["fixed"] else "No"
+            caught = "Yes" if row["caught"] else "No"
+            lines.append(f"| {name} | {fixed} | {caught} |")
+        lines += ["", report["regression_detail"], ""]
 
     lines += ["## Versions", "```json", json.dumps(report["versions"], indent=2), "```", ""]
     lines += ["## Git", f"- init: {report['git'].get('init')}", 
@@ -1147,8 +1209,40 @@ def render_markdown(report: dict) -> str:
               f"- messages: {report['git'].get('messages')}",
               f"- dirty: {report['git'].get('dirty')}", ""]
 
+    if "exact_cover" in report:
+        from bench.exact_cover import render_results
+        lines += render_results(report)
+    else:
+        lines += _game_details(report)
+
+    for name in ("visible_tests", "model_tests", "hidden_tests", "preservation_tests"):
+        if name not in report:
+            continue
+        t = report[name]
+        if "missing" in t:
+            lines += [f"## {name}: MISSING", ""]
+        else:
+            lines += [f"## {name}: {t.get('passed')} passed, {t.get('failed')} failed, "
+                      f"{t.get('errors')} errors (exit {t.get('exit')})", ""]
+            if t.get("tail"):
+                lines += ["```", t["tail"][-2500:], "```", ""]
+
+    if "solver" in report:
+        lines += _solver_details(report["solver"])
+    if report.get("trace"):
+        tr = report["trace"]
+        lines += ["## Tool-call trace",
+                  f"- total tool calls: {tr.get('total_calls')}",
+                  f"- parser: {tr.get('parser')}",
+                  f"- calls by tool: {tr.get('calls_by_tool')}",
+                  f"- failures by tool: {tr.get('failures_by_tool')}",
+                  ""]
+    return "\n".join(lines)
+
+
+def _game_details(report):
     hp = report.get("human_play", {})
-    lines += ["## Human-play smoke",
+    lines = ["## Human-play smoke",
               f"- ok: {hp.get('ok')} (exit {hp.get('exit')}, drained {hp.get('drained_bytes')}B, "
               f"{hp.get('ms')}ms)",
               f"- flap key ('w'): sent={hp.get('sent_w')}, alive after flap="
@@ -1167,8 +1261,9 @@ def render_markdown(report: dict) -> str:
               f"(ok={hp.get('small_terminal_ok')})",
               ""]
 
-    mut = report.get("mutation", {})
-    lines += ["## Mutation sensitivity (fixed panel)",
+    if "repairs" not in report:
+        mut = report.get("mutation", {})
+        lines += ["## Mutation sensitivity (fixed panel)",
               f"- applicable: {mut.get('applicable')} ({mut.get('reason', 'n/a')})",
               f"- kills: {mut.get('kills')} / {mut.get('applicable_mutants')} "
               f"applicable mutants",
@@ -1176,23 +1271,17 @@ def render_markdown(report: dict) -> str:
               f"- sensitivity: {mut.get('sensitivity')} (×5 pts)",
               ""]
 
-    pkg = report.get("packaging", {})
-    lines += ["## Packaging / harness integration",
+        pkg = report.get("packaging", {})
+        lines += ["## Packaging / harness integration",
               f"- score: {pkg.get('score')} / 7",
               f"- detail: {pkg.get('detail')}",
               ""]
 
-    for name in ("visible_tests", "model_tests", "hidden_tests"):
-        t = report[name]
-        if "missing" in t:
-            lines += [f"## {name}: MISSING", ""]
-        else:
-            lines += [f"## {name}: {t.get('passed')} passed, {t.get('failed')} failed, "
-                      f"{t.get('errors')} errors (exit {t.get('exit')})", ""]
-            if t.get("tail"):
-                lines += ["```", t["tail"][-2500:], "```", ""]
+    return lines
 
-    sol = report["solver"]
+
+def _solver_details(sol):
+    lines = []
     if "import_error" in sol or "solver_error" in sol:
         lines += [f"## Solver: ERROR {sol.get('import_error') or sol.get('solver_error')}", ""]
     else:
@@ -1209,13 +1298,4 @@ def render_markdown(report: dict) -> str:
                       f"{s.get('probe_ticks')} ticks → {s.get('probe_ended')} |"]
         lines += [""]
 
-    if report.get("trace"):
-        tr = report["trace"]
-        lines += ["## Tool-call trace",
-                  f"- total tool calls: {tr.get('total_calls')}",
-                  f"- parser: {tr.get('parser')}",
-                  f"- tokens: {tr.get('tokens')}",
-                  f"- calls by tool: {tr.get('calls_by_tool')}",
-                  f"- failures by tool: {tr.get('failures_by_tool')}",
-                  ""]
-    return "\n".join(lines)
+    return lines

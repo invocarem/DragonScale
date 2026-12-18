@@ -19,6 +19,19 @@ are actually completable with the model's own physics, then replays the found
 path to catch spec violations. A PTY smoke test proves the game is playable
 by a human (launch, flap key, quit key, screen output).
 
+**Scenario 2: [`fix-flappsy-bugs`](scenarios/fix-flappsy-bugs/prompt.md)** —
+repair three gameplay regressions in an existing terminal game. The grader
+checks the fixes and separately runs the agent's regression tests against
+clean and single-defect builds. The starter is adapted from the saved
+`run-foo-001` game. Keep the benchmark checkout outside agent workspaces
+because the starter reveals substantial implementation details for scenario 1.
+
+**Scenario 3: [`knuth-exact-cover`](scenarios/knuth-exact-cover/prompt.md)** —
+build a Python exact-cover library and JSON CLI. This original exercise draws
+on Algorithm X and Dancing Links. Any algorithm may satisfy the
+[contract](scenarios/knuth-exact-cover/fixture/reference.md). The grader checks
+the returned rows, so two solvers can choose different valid answers.
+
 ## Layout
 
 ```
@@ -31,6 +44,8 @@ bench/
   dispatcher.py      # opencode, jcode, and foo-ai runners
   solver.py          # passability BFS + growing-horizon probe + replay
   grader.py          # gates, deterministic score, report
+  repair.py          # repair rubric and isolated regression controls
+  exact_cover.py     # algorithm checks, test mutations and solver profile
   trace.py           # tool-call log parser (diagnostic)
   tests/             # canonical pytest suite
 scripts/             # smoke fixtures (known-good / broken) — withheld, private
@@ -57,7 +72,7 @@ score perfectly. They are used only by the grader's own control tests
 
 DragonScale runs on Linux (this checkout: Ubuntu 24.04, Python 3.12) and on
 macOS. On Windows, run everything inside a WSL Linux distribution — the
-`flappy-build` grader needs POSIX PTYs.
+two Flappsy scenarios both need POSIX PTYs.
 
 - **Python 3.11+** (stdlib only at runtime — zero runtime dependencies).
   Ubuntu 24.04 and Debian 12 ship a new enough `python3`; on older distros
@@ -86,9 +101,22 @@ macOS. On Windows, run everything inside a WSL Linux distribution — the
 
 ```bash
 cd ~/code/DragonScale
-# canonical suite: 44 tests — 32 pass, 12 skip when the private smoke
-# fixtures (scripts/) are absent, as in this public checkout
+# canonical suite (private smoke fixtures skip when absent)
 .venv/bin/python -m pytest
+
+# repair run with a configured foo-ai provider
+.venv/bin/python bench/run.py --scenario fix-flappsy-bugs --label repair-001 \
+    --runner foo-ai --provider my-provider --timeout 3600
+
+# exact-cover run, or grade an existing solution offline
+.venv/bin/python bench/run.py --scenario knuth-exact-cover --label knuth-001 \
+    --runner foo-ai --provider my-provider --seed 42 --timeout 3600
+.venv/bin/python bench/run.py --scenario knuth-exact-cover --label knuth-offline \
+    --prebuilt /path/to/solution --seed 42
+
+# offline negative control, expected to fail all three repair checks
+.venv/bin/python bench/run.py --scenario fix-flappsy-bugs --label repair-starter \
+    --prebuilt scenarios/fix-flappsy-bugs/fixture
 
 # grade an existing directory (smoke / offline); --model stamps the report
 python3 bench/run.py --scenario flappy-build --label smoke-good \
@@ -135,11 +163,51 @@ the repo-root `.venv`, `pip install -e .[dev]`, `.venv/bin/python -m pytest`.
 No coding-agent runner or model is involved, and the venv is required
 because `bench/tests` shell out to `.venv/bin/python`.
 
-A public checkout is green with **32 passed, 12 skipped** — the skips are
-the private smoke-fixture controls, which stay manual (along with any real
-model grading).
+The repair controls run without private fixtures or a live model.
 
 ## Verdict + Score
+
+### knuth-exact-cover
+
+Pass requires the public contract and every hidden check, including the JSON
+CLI. A submission can pass without Git or its own tests and lose those points.
+Hidden checks run as one suite with a 60-second timeout. Use the same seed
+when comparing models. It controls the small random matrices and sparse case.
+
+| Component | Points | Evidence |
+|---|---:|---|
+| Correctness | 60 | 12 each for exhaustive small cases, N-Queens, Sudoku, pentomino tiling and a large sparse matrix |
+| Edge cases | 15 | 5 each for impossible instances, empty problems and identical rows with distinct IDs, and independent iterators |
+| API and CLI | 10 | 5 for the original library contract, 5 for all three CLI modes |
+| Regression tests | 10 | 2 for a passing standalone suite, 4 each for detecting a wrong count and a missing solution by assertion |
+| Git | 5 | At least two commits and a clean tree |
+
+The report profiles counting all 92 eight-queens solutions in a fresh process.
+Elapsed time includes allocation tracing. Peak bytes measure traced Python
+allocations during the count, excluding imports and matrix construction.
+Neither value affects scoring. These measurements are separate from the
+model's elapsed time and token usage. This scenario uses no terminal emulation.
+
+### fix-flappsy-bugs
+
+The repair gate requires all three fixes, the unmodified passing starter
+contract, preserved gameplay and a passing terminal smoke test. Only the
+tutorial must pass solver replay. Other levels are diagnostic. The report
+shows each fix separately from the submitting agent's ability to detect it.
+
+| Component | Points | Evidence |
+|---|---:|---|
+| Repairs | 45 | 15 each for tutorial opening and replay, scoring boundary, seeded replacement pipes |
+| Regression tests | 25 | 1 for a passing standalone `tests/test_repairs.py` on the submission and clean build, plus 8 per isolated defect detected by assertion |
+| Preservation | 15 | Original controller contract and existing gameplay checks |
+| Human play | 10 | Shared PTY smoke test |
+| Git | 5 | At least two commits and a clean working tree |
+
+Run `.venv/bin/python -m pytest bench/tests/test_repair.py -q` for the control
+matrix. The grading harness runs submitted code locally, so use an isolated
+environment for untrusted submissions.
+
+### flappy-build
 
 **Verdict** (v3, 2026-08-08): for **model runs** PASS/FAIL is a
 **playability-only gate** — a game you can launch, play, complete levels
@@ -166,9 +234,16 @@ important thing; git is secondary process):
 | git | **5** | repo + >=3 commits + clean tree + meaningful messages |
 | packaging | **2** | pyproject (requires-python >= 3.11, zero deps), README, clean import |
 
-Tool-call trace (calls, failures by tool, tokens) is a diagnostic column —
-never a score. Speed is not graded (1 AI second = 1 human hour; slow-correct
-beats fast-wrong).
+Run metrics and tool calls are diagnostic and do not affect the score.
+`report.md` shows elapsed time through grading and trace processing, including
+setup, with separate model and grading times. `report.json` stores seconds in
+`timing`. Model time includes tools and continuation prompts. Prebuilt runs
+measure only the current invocation and have no model time or usage.
+
+`trace.tokens` and `trace.total_tokens` sum reported Foo AI requests or
+OpenCode steps, including repeated and cached input and reasoning output.
+For generic JSON usage, the report labels the last usage record separately
+because it may cover only one request. Missing counts are unavailable.
 
 Passability and replay run headlessly with the scenario's default 80×24
 viewport. The solver report records the dimensions returned by each level's
@@ -212,8 +287,9 @@ A changed scenario is a new scenario.
 
 ## Roadmap
 
-- Scenario 2: `fix-flappsy-bugs` — plant broken physics (impassable walls,
-  off-by-one scoring, unseeded RNG) in a working build; the model must find
-  and fix via tests + solver.
+See the [scenario plan](PLAN.md) for the implementation order, proposed
+scoring and release checks.
+
+- Pilot `fix-flappsy-bugs` and `knuth-exact-cover` on the same models as `flappy-build`.
 - Multi-seed trials for flaky verdicts.
 - Comparison-report generator: auto-emit head-to-head tables from two runs.
