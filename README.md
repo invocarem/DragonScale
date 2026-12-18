@@ -32,6 +32,12 @@ on Algorithm X and Dancing Links. Any algorithm may satisfy the
 [contract](scenarios/knuth-exact-cover/fixture/reference.md). The grader checks
 the returned rows, so two solvers can choose different valid answers.
 
+**Scenario 4: [`vision-diagram`](scenarios/vision-diagram/prompt.md)** —
+read a PNG of a six-state binary automaton, transcribe it into `machine.json`
+and implement a Python simulator. The [contract](scenarios/vision-diagram/fixture/reference.md)
+defines the schema and simulator API. The grader distinguishes transcription
+errors from simulator errors on independent machines.
+
 ## Layout
 
 ```
@@ -46,6 +52,8 @@ bench/
   grader.py          # gates, deterministic score, report
   repair.py          # repair rubric and isolated regression controls
   exact_cover.py     # algorithm checks, test mutations and solver profile
+  diagram.py         # seeded state machines and PNG rendering
+  vision.py          # image receipt, transcription and simulator checks
   trace.py           # tool-call log parser (diagnostic)
   tests/             # canonical pytest suite
 scripts/             # smoke fixtures (known-good / broken) — withheld, private
@@ -114,6 +122,13 @@ cd ~/code/DragonScale
 .venv/bin/python bench/run.py --scenario knuth-exact-cover --label knuth-offline \
     --prebuilt /path/to/solution --seed 42
 
+# vision run with a provider that supports viewing workspace images
+.venv/bin/python bench/run.py --scenario vision-diagram --label vision-001 \
+    --runner foo-ai --provider my-vision-provider --seed 42 --layout 0
+
+# preview the same image without dispatching a model
+.venv/bin/python -m bench.diagram --seed 42 --layout 0 --out diagram.png
+
 # offline negative control, expected to fail all three repair checks
 .venv/bin/python bench/run.py --scenario fix-flappsy-bugs --label repair-starter \
     --prebuilt scenarios/fix-flappsy-bugs/fixture
@@ -166,6 +181,41 @@ because `bench/tests` shell out to `.venv/bin/python`.
 The repair controls run without private fixtures or a live model.
 
 ## Verdict + Score
+
+### vision-diagram
+
+The runner places `diagram.png` in the workspace before dispatch. Use a
+multimodal model and a runner that can open local PNGs. For Foo AI enable
+`vision = true` on the provider to make `view_image` available. The image
+contains only pixels and required PNG chunks. No graph description is sent.
+Keep the harness outside the agent workspace and use fresh seeds for trials.
+
+The agent must copy the six digits at the top left into `receipt.txt`.
+A missing or changed PNG, or a missing or incorrect code, yields
+`UNAVAILABLE` with a null score. This check provides evidence of access to
+image content. It cannot prove which tool read it, and a transcription error
+in the code also makes a trial unavailable. Report the number of unavailable
+trials alongside scores. Keep vision results separate from text-only runs.
+
+Use `--seed` to change the machine. Rotate the layout with `--layout 0`
+through `--layout 5` while keeping the machine fixed. To regrade a saved
+workspace use `--prebuilt /path/to/workspace` with its original seed and
+layout, its untouched image and receipt, and a new run label.
+
+| Component | Points | Evidence |
+|---|---:|---|
+| Transcription | 50 | State names 6, initial state 8, accepting set 12, twelve directed labelled transitions 2 each |
+| Diagram simulation | 20 | Final state and acceptance on the submitted graph against the original image's machine |
+| General simulation | 15 | Independent graphs, arbitrary state names and invalid symbols |
+| API | 5 | Public contract |
+| Submitted tests | 5 | Passing, nonempty `tests/test_simulator.py` |
+| Git | 5 | At least two commits and a clean tree |
+
+Pass requires an exact graph, correct simulation on every probe and a passing
+public contract. Probes include every binary string through length six and
+seeded inputs up to 1,000 symbols. Each simulation component earns partial
+credit proportional to correct results. A malformed graph earns no graph or
+diagram simulation points. A general simulator can still earn credit.
 
 ### knuth-exact-cover
 

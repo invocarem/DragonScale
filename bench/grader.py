@@ -1015,7 +1015,7 @@ def _verdict_from_reasons(reasons: list, kind: str) -> tuple[str, list]:
 
 
 def grade(sandbox: Path, scenario: Path, label: str, seed: int = 42,
-          model: str | None = None, kind: str = "model"):
+          model: str | None = None, kind: str = "model", *, layout: int = 0):
     """Grade a sandbox. ``kind``: 'model' (capability measurement — the
     report leads with score + defect profile; verdict = playability gate
     only) or 'control' (grader self-validation — smoke fixtures keep the
@@ -1035,6 +1035,10 @@ def grade(sandbox: Path, scenario: Path, label: str, seed: int = 42,
     }
 
     report["git"] = git_info(sandbox)
+
+    if scenario.name == "vision-diagram":
+        from bench.vision import grade_vision
+        return grade_vision(sandbox, scenario, report, layout)
 
     if scenario.name == "knuth-exact-cover":
         from bench.exact_cover import grade_exact_cover
@@ -1168,7 +1172,9 @@ def render_markdown(report: dict) -> str:
         lines.append("")
     sc = report.get("score", {})
     reasons = report["verdict"]["reasons"]
-    if report.get("kind") == "control":
+    if report["verdict"].get("result") == "UNAVAILABLE":
+        lines += ["## Score unavailable", "", *reasons, ""]
+    elif report.get("kind") == "control":
         # Controls (smoke fixtures): the verdict is the load-bearing
         # grader self-check — keep the PASS/FAIL headline.
         lines += [f"## Verdict: **{report['verdict']['result']}**", ""]
@@ -1209,7 +1215,10 @@ def render_markdown(report: dict) -> str:
               f"- messages: {report['git'].get('messages')}",
               f"- dirty: {report['git'].get('dirty')}", ""]
 
-    if "exact_cover" in report:
+    if "vision" in report:
+        from bench.vision import render_results
+        lines += render_results(report)
+    elif "exact_cover" in report:
         from bench.exact_cover import render_results
         lines += render_results(report)
     else:

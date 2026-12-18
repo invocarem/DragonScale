@@ -1,6 +1,6 @@
 # DragonScale scenario roadmap
 
-**Implemented — `fix-flappsy-bugs` and `knuth-exact-cover`**
+**Implemented — `fix-flappsy-bugs`, `knuth-exact-cover` and `vision-diagram`**
 
 The existing `flappy-build` scenario remains the baseline. Model pilots are pending.
 The order below sets priorities. Proposed weights and gates should be calibrated
@@ -120,6 +120,10 @@ measurement environment. Further tasks could cover multiprecision
 arithmetic, external sorting, Huffman coding and permutation ranking.
 
 ## 3. vision-diagram
+
+The [initial implementation](README.md#vision-diagram) uses six orientations
+and a visible receipt code. Live provider trials and the paired text condition
+remain future work.
 
 Render a seeded finite-state machine as a PNG. Give the agent the image and
 an output schema, then request `machine.json`, a simulator and tests. Verify

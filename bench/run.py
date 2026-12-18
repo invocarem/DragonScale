@@ -60,6 +60,8 @@ def main():
     ap.add_argument("--workdir", help="directory to create for the sandbox "
                                       "(default: runs/<label>/sandbox)")
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--layout", type=int, choices=range(6), default=0,
+                    help="vision-diagram layout rotation, independent of --seed")
     ap.add_argument("--timeout", type=int, default=3600)
     ap.add_argument("--max-nudges", type=int, default=5,
                     help="opencode: re-open the session with a continuation "
@@ -70,6 +72,9 @@ def main():
     dispatch_seconds = None
 
     scenario = ROOT / "scenarios" / args.scenario
+    vision = args.scenario == "vision-diagram"
+    if args.layout and not vision:
+        ap.error("--layout applies only to vision-diagram")
     if not scenario.is_dir():
         sys.exit(f"scenario not found: {scenario}")
 
@@ -98,6 +103,9 @@ def main():
         if sandbox.exists():
             shutil.rmtree(sandbox)
         shutil.copytree(scenario / "fixture", sandbox)
+        if vision:
+            from bench.diagram import render
+            (sandbox / "diagram.png").write_bytes(render(args.seed, args.layout))
         from bench.dispatcher import dispatch_foo_ai, dispatch_jcode, dispatch_opencode
 
         provider_label = args.provider
@@ -148,7 +156,9 @@ def main():
 
     grading_started = perf_counter()
     report = grade(sandbox, scenario, args.label, seed=args.seed, model=model_label,
-                   kind=kind)
+                   kind=kind, layout=args.layout)
+    if vision:
+        report["vision"]["runner"] = "prebuilt" if args.prebuilt else args.runner
     grading_seconds = perf_counter() - grading_started
     if not args.prebuilt:
         from bench import trace
@@ -171,6 +181,7 @@ def main():
         # lives in report.json for the machine interface).
         print(json.dumps({
             "score": report.get("score", {}).get("total"),
+            **({"status": report["verdict"]["result"]} if vision else {}),
             "defects": report["verdict"]["reasons"],
         }, indent=2))
     print(f"report: {runs / 'report.md'}", file=sys.stderr)
