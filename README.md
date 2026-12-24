@@ -38,6 +38,13 @@ and implement a Python simulator. The [contract](scenarios/vision-diagram/fixtur
 defines the schema and simulator API. The grader distinguishes transcription
 errors from simulator errors on independent machines.
 
+**Scenario 5: [`foo-from-docs`](scenarios/foo-from-docs/prompt.md)** —
+rebuild the Foo AI console program from the specification in `docs/`. The
+[graded scope](scenarios/foo-from-docs/fixture/reference.md) lists what the
+hidden checks run. The fixture covers only the CLI and its agent logic.
+The score is the share of hidden checks that pass, plus the public
+examples.
+
 ## Layout
 
 ```
@@ -54,6 +61,7 @@ bench/
   exact_cover.py     # algorithm checks, test mutations and solver profile
   diagram.py         # seeded state machines and PNG rendering
   vision.py          # image receipt, transcription and simulator checks
+  foo_docs.py        # checks for a Foo AI rebuilt from its specification
   trace.py           # tool-call log parser (diagnostic)
   tests/             # canonical pytest suite
 scripts/             # smoke fixtures (known-good / broken) — withheld, private
@@ -122,6 +130,10 @@ cd ~/code/DragonScale
 .venv/bin/python bench/run.py --scenario knuth-exact-cover --label knuth-offline \
     --prebuilt /path/to/solution --seed 42
 
+# rebuild Foo AI from its specification
+.venv/bin/python bench/run.py --scenario foo-from-docs --label foo-docs-001 \
+    --runner foo-ai --provider my-provider --timeout 3600
+
 # vision run with a provider that supports viewing workspace images
 .venv/bin/python bench/run.py --scenario vision-diagram --label vision-001 \
     --runner foo-ai --provider my-vision-provider --seed 42 --layout 0
@@ -169,6 +181,47 @@ build. Pin a different checkout with
 
 The runner env is sanitized (`HERMES_*` stripped, jcode gets `--no-selfdev`)
 so the bench model never inherits the parent agent's persona or history.
+
+## Live verification for `foo-from-docs`
+
+The original Foo AI runs in the submission directory. Its replacement runs
+in separate temporary workspaces so the two instances never share a launch
+lock or session. The default grade uses a scripted local provider and requires
+no credentials for the rebuilt CLI. The 41 hidden checks share 90 points.
+All three public examples must pass to earn the remaining 10 points.
+
+To also try the rebuilt agent with a real model, supply `--foo-live-launch`.
+The same external launch file can configure both agents.
+
+```sh
+.venv/bin/python bench/run.py --scenario foo-from-docs --label foo-live-001 \
+    --runner foo-ai --foo-ai-launch ~/code/foo-ai/foo-ai.toml \
+    --foo-live-launch ~/code/foo-ai/foo-ai.toml --foo-live-provider home \
+    --timeout 3600
+```
+
+The live check also works with `--prebuilt`. Use a new label when grading
+a previous run's sandbox. The live file or directory must be outside the
+submission. Choose a `[providers.NAME]` Chat Completions profile with an
+explicit `base_url` (HTTPS or loopback HTTP) and `model`. The relay uses
+the profile's optional `api_key` and `extra_body`. Without `--foo-live-provider`
+it selects `default_provider`, falling back to `home`. Runner flags and
+environment overrides do not select the live provider.
+
+Only a full offline pass starts the live task. The rebuilt CLI has 300
+seconds to write a CSV-to-JSON converter and run its own unit tests.
+DragonScale looks for tool results in follow-up requests, reruns the
+generated tests and checks the converter against independent inputs.
+See `foo_live` in `report.json` or the live section in `report.md` for
+`PASS`, `FAIL` or `NOT RUN`. Live results never change the offline score.
+
+The local relay forwards at most 12 potentially billable requests and
+keeps the provider key out of the rebuilt CLI's environment and launch
+file. This is a request limit, not a spending cap. The CLI runs with
+`--yes` and can execute shell commands with your account's permissions.
+Use a disposable environment with restricted credentials and filesystem
+access for untrusted code. A temporary working directory alone provides
+no security isolation.
 
 ## CI
 

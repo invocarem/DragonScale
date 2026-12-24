@@ -57,6 +57,9 @@ def main():
                                     "with --prebuilt")
     ap.add_argument("--foo-ai-launch", type=Path,
                     help="foo-ai launch TOML file or directory containing foo-ai.toml")
+    ap.add_argument("--foo-live-launch", type=Path,
+                    help="opt in to a live foo-from-docs check using an external Chat Completions TOML")
+    ap.add_argument("--foo-live-provider", help="provider from --foo-live-launch (default: default_provider)")
     ap.add_argument("--workdir", help="directory to create for the sandbox "
                                       "(default: runs/<label>/sandbox)")
     ap.add_argument("--seed", type=int, default=42)
@@ -68,6 +71,10 @@ def main():
                          "prompt until the model says JOB COMPLETE "
                          "(0 = one-shot, no nudging)")
     args = ap.parse_args()
+    if args.foo_live_provider and not args.foo_live_launch:
+        ap.error("--foo-live-provider requires --foo-live-launch")
+    if args.foo_live_launch and args.scenario != "foo-from-docs":
+        ap.error("--foo-live-launch applies only to foo-from-docs")
     started = perf_counter()
     dispatch_seconds = None
 
@@ -86,6 +93,13 @@ def main():
     # Model identity for the report: explicit --model wins; else the
     # dispatched model; else whatever dispatch.json records (re-grades).
     model_label = args.model
+    if args.foo_live_launch:
+        from bench.foo_live import load_provider, verify
+        try:
+            live_provider = load_provider(args.foo_live_launch, args.foo_live_provider, sandbox)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            ap.error("Cannot load live Chat Completions provider. Check the external TOML, "
+                     "provider name, model and HTTPS or loopback base_url.")
 
     if args.prebuilt:
         src = (ROOT / args.prebuilt).resolve()
@@ -160,6 +174,8 @@ def main():
     if vision:
         report["vision"]["runner"] = "prebuilt" if args.prebuilt else args.runner
     grading_seconds = perf_counter() - grading_started
+    if args.foo_live_launch:
+        report["foo_live"] = verify(sandbox, report["verdict"]["result"], live_provider)
     if not args.prebuilt:
         from bench import trace
         report["trace"] = trace.summarize(res["stdout"], res["stderr"], args.runner)
@@ -181,6 +197,7 @@ def main():
         # lives in report.json for the machine interface).
         print(json.dumps({
             "score": report.get("score", {}).get("total"),
+            **({"foo_live": report["foo_live"]} if "foo_live" in report else {}),
             **({"status": report["verdict"]["result"]} if vision else {}),
             "defects": report["verdict"]["reasons"],
         }, indent=2))

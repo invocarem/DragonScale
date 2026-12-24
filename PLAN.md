@@ -1,6 +1,6 @@
 # DragonScale scenario roadmap
 
-**Implemented — `fix-flappsy-bugs`, `knuth-exact-cover` and `vision-diagram`**
+**Implemented — `fix-flappsy-bugs`, `knuth-exact-cover`, `vision-diagram` and `foo-from-docs`**
 
 The existing `flappy-build` scenario remains the baseline. Model pilots are pending.
 The order below sets priorities. Proposed weights and gates should be calibrated
@@ -19,6 +19,8 @@ Keep grading reproducible, with executable checks and no LLM judge.
 | 5 | [`mini-database`](#5-mini-database) | Can it preserve data through failures? | Recovery after controlled crashes |
 | 6 | [`vision-to-code`](#6-vision-to-code) | Can it implement an interface from a screenshot? | Layout, interactions and accessibility |
 | 7 | [`compiler-build`](#7-compiler-build) | Can it implement a language with interacting rules? | Differential tests against a reference interpreter |
+| 8 | [`foo-from-docs`](scenarios/foo-from-docs/prompt.md) | Can it rebuild the Foo AI CLI from its documents? | Console checks and optional live coding task |
+| 9 | [`foo-gui`](#9-foo-gui-proposed) | Can it build a working interface around a supplied agent? | Browser interactions against scripted agent events |
 
 ## 1. fix-flappsy-bugs
 
@@ -168,6 +170,18 @@ Specify a small original language, DragonScript, with functions, lexical
 scope, a standard library and precise error semantics. Request a lexer,
 parser, AST and interpreter. Compare results and diagnostic locations with
 a private reference interpreter on seeded valid and invalid programs.
+
+## 9. foo-gui (proposed)
+
+Supply the same working agent core to every participant, independent of their
+CLI score. Use the [desktop specification](planning/foo-ai/gui.md) as source
+material for a smaller browser task. Start with the local web interface and
+leave native packaging, notifications and the phone channel for later.
+
+Use a scripted provider and browser tests to verify that a user can send a
+prompt, see streamed text, approve or deny a tool call, cancel a turn and
+resume a session after reloading. Check whether a denied command ran or a
+cancelled turn kept streaming.
 
 ## Shared infrastructure and reporting
 
