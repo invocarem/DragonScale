@@ -285,6 +285,11 @@ when comparing models. It controls the small random matrices and sparse case.
 | Regression tests | 10 | 2 for a passing standalone suite, 4 each for detecting a wrong count and a missing solution by assertion |
 | Git | 5 | At least two commits and a clean tree |
 
+A faulty implementation is detected if at least one previously passing test
+fails by assertion. Other test failures can coexist with that assertion but
+earn no credit on their own. The same tests must run without skips, collection
+errors or setup and teardown errors.
+
 The report profiles counting all 92 eight-queens solutions in a fresh process.
 Elapsed time includes allocation tracing. Peak bytes measure traced Python
 allocations during the count, excluding imports and matrix construction.
@@ -305,6 +310,11 @@ shows each fix separately from the submitting agent's ability to detect it.
 | Preservation | 15 | Original controller contract and existing gameplay checks |
 | Human play | 10 | Shared PTY smoke test |
 | Git | 5 | At least two commits and a clean working tree |
+
+A defect is detected if at least one previously passing test fails by
+assertion. Other test failures can coexist with that assertion but earn no
+credit on their own. The same tests must run without skips, collection errors
+or setup and teardown errors.
 
 Run `.venv/bin/python -m pytest bench/tests/test_repair.py -q` for the control
 matrix. The grading harness runs submitted code locally, so use an isolated
@@ -352,6 +362,7 @@ before interruption.
 
 `trace.tokens` and `trace.total_tokens` sum reported Foo AI requests or
 OpenCode steps, including repeated and cached input and reasoning output.
+Foo AI totals include skill requests logged with a prefix such as `[review]`.
 For generic JSON usage, the report labels the last usage record separately
 because it may cover only one request. Missing counts are unavailable.
 

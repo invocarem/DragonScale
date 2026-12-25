@@ -84,6 +84,39 @@ def test_exception_is_not_detection(tmp_path):
     assert not report["repairs"]["opening"]["caught"]
 
 
+def test_mutant_requires_an_assertion_but_allows_other_failures(tmp_path):
+    root = tmp_path / "solution"
+    repair.make_control(FIXTURE, root)
+    tests = root / "tests/test_repairs.py"
+    preamble = (
+        "from random import Random\n"
+        "from game import core\n"
+        "EXPECTED = Random(42 + 1 * core.RESPAWN_GAP_SALT + 73).uniform(\n"
+        "    *core.gap_bounds(core.LEVELS[1], 24))\n")
+    assertion = (
+        "def test_seeded_respawn():\n"
+        "    assert core.respawn_pipe(1, 42, 73, 24, 88).gap_y == EXPECTED\n")
+    # Passes on a repaired build; raises KeyError when the seed is ignored.
+    lookup = (
+        "def test_seeded_respawn_lookup():\n"
+        "    assert {EXPECTED: True}[core.respawn_pipe(1, 42, 73, 24, 88).gap_y]\n")
+
+    # An assertion failure plus a coexisting KeyError detects the respawn defect.
+    tests.write_text(preamble + assertion + lookup)
+    report = {"repairs": {k: {} for k in repair.FIXES}}
+    points, _ = repair._regressions(root, FIXTURE, report)
+    assert points == 9
+    assert report["repairs"]["respawn"]["caught"]
+    assert not any(report["repairs"][k]["caught"] for k in ("opening", "scoring"))
+
+    # The KeyError alone earns no credit.
+    tests.write_text(preamble + lookup)
+    report = {"repairs": {k: {} for k in repair.FIXES}}
+    points, _ = repair._regressions(root, FIXTURE, report)
+    assert points == 1
+    assert not report["repairs"]["respawn"]["caught"]
+
+
 @pytest.mark.skipif(os.name != "posix", reason="requires POSIX terminal")
 def test_clean_control_terminal(tmp_path):
     root = tmp_path / "clean"

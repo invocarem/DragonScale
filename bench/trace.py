@@ -165,8 +165,12 @@ def _opencode_steps(text):
 
 def summarize(text: str, stderr: str = "", runner: str | None = None) -> dict:
     if runner == "foo-ai":
+        # Foo prefixes each skill's usage line with its bracketed name.
+        # The name pattern mirrors the skill-name grammar documented in
+        # scenarios/foo-from-docs/fixture/docs/skills.md.
         steps = [(int(a), int(b)) for a, b in re.findall(
-            r"^context [^\r\n]*?usage total (\d+) (\d+)\b", stderr, re.MULTILINE)]
+            r"^(?:\[[a-z][a-z0-9]*(?:-[a-z0-9]+)*\] )?context "
+            r"[^\r\n]*?usage total (\d+) (\d+)\b", stderr, re.MULTILINE)]
     else:
         steps = list(_opencode_steps(text))
     if steps:

@@ -46,7 +46,7 @@ def _test_quality(sandbox, report):
             caught = (trial["exit"] == 1 and not trial["errors"]
                       and cases.keys() == original["cases"].keys()
                       and "assertion" in cases.values()
-                      and set(cases.values()) <= {"passed", "assertion"})
+                      and set(cases.values()) <= {"passed", "assertion", "failure"})
             report["exact_cover"]["mutants"][name] = caught
             points += 4 * caught
         return points

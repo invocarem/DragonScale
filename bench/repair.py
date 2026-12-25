@@ -35,6 +35,7 @@ def _green(result):
 
 
 def _regressions(sandbox, fixture, report):
+    """Only assertion failures in a previously passing standalone suite count."""
     tests = sandbox / "tests/test_repairs.py"
     if not tests.is_file():
         report["model_tests"] = {"missing": True}
@@ -63,7 +64,7 @@ def _regressions(sandbox, fixture, report):
                 result["exit"] == 1 and not result["errors"]
                 and cases.keys() == controls["clean"]["cases"].keys()
                 and "assertion" in cases.values()
-                and set(cases.values()) <= {"passed", "assertion"}
+                and set(cases.values()) <= {"passed", "assertion", "failure"}
             )
     kills = sum(row["caught"] for row in report["repairs"].values())
     return 1 + 8 * kills, f"New tests passed on the clean control and caught {kills}/3 defects."

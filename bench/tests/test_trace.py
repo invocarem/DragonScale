@@ -64,6 +64,17 @@ def test_foo_usage_across_requests():
     assert s["token_scope"] == "2 reported steps"
 
 
+def test_foo_usage_includes_skills():
+    stderr = ("context 1K/1M · usage total 1000 20\n"
+              "[review] context 1K/1M · usage total 1013 149\n"
+              "[check-api2] context 2K/1M · usage total 2000 30 · cache 50%\n"
+              "log: [review] context 1K/1M · usage total 999 999\n")
+    result = trace.summarize("", stderr, "foo-ai")
+    assert result["tokens"] == {"in": 4013, "out": 199}
+    assert result["total_tokens"] == 4212
+    assert result["token_scope"] == "3 reported steps"
+
+
 def test_opencode_step_totals():
     step = ('{"type":"step_finish","part":{"tokens":{"input":10,"output":5,'
             '"reasoning":2,"cache":{"read":7,"write":1}}}}\n')

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from bench import grader, run
+from bench import exact_cover, grader, run
 
 SCENARIO = grader.ROOT / "scenarios/knuth-exact-cover"
 
@@ -55,6 +55,24 @@ def test_puzzle_generators_and_seed(oracle, monkeypatch):
     monkeypatch.setenv("DRAGONSCALE_SEED", "45")
     oracle.test_seeded()
     assert cases[:24] != cases[48:]
+
+
+def test_mutant_requires_an_assertion_but_allows_other_failures(tmp_path):
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "exact_cover.py").write_text(
+        "def solve(p): return []\n"
+        "def count(p): return 1\n")
+    (tmp_path / "tests/test_solver.py").write_text(
+        "import exact_cover as ec\n"
+        "def test_solution(): assert ec.solve({}) == []\n"
+        "def test_rows(): assert list(ec.solve({})) == []\n"
+        "def test_count(): assert {1: True}[ec.count({})]\n")
+    report = {"exact_cover": {"mutants": {}}}
+    # Missing solution triggers both AssertionError and TypeError.
+    # Wrong count triggers only KeyError, which earns no credit.
+    assert exact_cover._test_quality(tmp_path, report) == 6
+    assert report["exact_cover"]["mutants"] == {
+        "missing_solution": True, "incorrect_count": False}
 
 
 def test_broken_submission_cli(tmp_path, monkeypatch):
