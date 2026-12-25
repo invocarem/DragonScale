@@ -1,7 +1,4 @@
-"""Unit tests for the dispatcher: env sanitization + command construction.
-
-No live dispatch — checks clean_env() and the command shapes only.
-"""
+"""Test dispatch commands, environment and timeouts without a live model."""
 
 import inspect
 import os
@@ -16,6 +13,38 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from bench import dispatcher
 from bench.dispatcher import clean_env, dispatch_jcode, dispatch_opencode
+
+
+def test_timeout_keeps_partial_streams(tmp_path):
+    script = (
+        "import os, time\n"
+        "os.write(1, b'partial\\xe2')\n"
+        "os.write(2, b'diagnostic')\n"
+        "time.sleep(10)\n"
+    )
+    result = dispatcher._run([sys.executable, "-c", script], tmp_path, 1, encoding="utf-8")
+    assert result["stdout"] == "partial\ufffd"
+    assert result["stderr"] == "diagnostic\nTIMEOUT 1s"
+    assert result["exit"] == -1
+    assert result["timed_out"]
+
+
+@pytest.mark.parametrize("completed", [0, 1])
+def test_timeout_stops_nudges(tmp_path, monkeypatch, completed):
+    def fake_run(cmd, **kwargs):
+        if completed and "-s" not in cmd:
+            return SimpleNamespace(returncode=0, stdout='{"sessionID":"s"}\n', stderr="")
+        raise subprocess.TimeoutExpired(cmd, 5, output=b'{"sessionID":"s"}\n')
+
+    monkeypatch.setattr(dispatcher.subprocess, "run", fake_run)
+    monkeypatch.setattr(dispatcher, "_find_binary", lambda *a: "opencode")
+    prompt = tmp_path / "prompt.md"
+    prompt.write_text("task")
+    result = dispatch_opencode(tmp_path, prompt, "provider/model", timeout=5)
+    assert result["nudges"] == completed
+    assert result["timed_out"]
+    assert result["stdout"].count("sessionID") == completed + 1
+    assert result["stderr"] == "TIMEOUT 5s"
 
 
 def test_clean_env_strips_hermes(monkeypatch):

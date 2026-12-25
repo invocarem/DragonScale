@@ -1159,6 +1159,10 @@ def render_markdown(report: dict) -> str:
     tr = report.get("trace")
     if timing or tr:
         lines.append("## Run metrics")
+        dispatch = report.get("dispatch", {})
+        if dispatch.get("timed_out"):
+            lines.append(f"- **TIMEOUT** ({dispatch['timeout_seconds']}s limit). "
+                         "The score reflects unfinished work and token counts may be incomplete.")
         if timing:
             lines.append(f"- Total elapsed: {_duration(timing['total_seconds'])}")
             if timing["dispatch_seconds"] is not None:

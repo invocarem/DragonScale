@@ -19,6 +19,7 @@ re-read mid-session, file stays version-controlled).
 
 from __future__ import annotations
 
+import locale
 import os
 import shutil
 import subprocess
@@ -83,8 +84,18 @@ def _run(cmd, cwd, timeout, *, env=None, encoding=None, stdin=None):
                            env=env if env is not None else clean_env(),
                            encoding=encoding, stdin=stdin)
         return {"exit": r.returncode, "stdout": r.stdout, "stderr": r.stderr}
-    except subprocess.TimeoutExpired:
-        return {"exit": -1, "stdout": "", "stderr": f"TIMEOUT {timeout}s"}
+    except subprocess.TimeoutExpired as exc:
+        # Even in text mode a timeout can return bytes cut mid-character.
+        def partial(stream):
+            if isinstance(stream, bytes):
+                return stream.decode(encoding or locale.getpreferredencoding(False), errors="replace")
+            return stream or ""
+
+        stderr = partial(exc.stderr)
+        if stderr and not stderr.endswith("\n"):
+            stderr += "\n"
+        return {"exit": -1, "timed_out": True, "stdout": partial(exc.stdout),
+                "stderr": stderr + f"TIMEOUT {timeout}s"}
     except Exception as e:  # noqa: BLE001
         return {"exit": -2, "stdout": "", "stderr": str(e)}
 
@@ -172,7 +183,7 @@ def dispatch_opencode(sandbox: Path, prompt_path: Path, model: str,
     result = _run(cmd, sandbox, timeout)
     session_id = _extract_session_id(result["stdout"])
     nudges = 0
-    while (session_id and not _has_job_complete(result["stdout"])
+    while (session_id and not result.get("timed_out") and not _has_job_complete(result["stdout"])
            and nudges < max_nudges):
         nudge_cmd = [_find_binary("opencode", "OPENCODE_BIN"),
                      "run", "--format", "json", "-m", model,
@@ -186,6 +197,8 @@ def dispatch_opencode(sandbox: Path, prompt_path: Path, model: str,
         result["stderr"] += nudge["stderr"]
         result["exit"] = nudge["exit"] if nudge["exit"] != 0 else result["exit"]
         nudges += 1
+        if nudge.get("timed_out"):
+            result["timed_out"] = True
     result["nudges"] = nudges
     return result
 

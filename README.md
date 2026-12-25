@@ -343,6 +343,13 @@ setup, with separate model and grading times. `report.json` stores seconds in
 `timing`. Model time includes tools and continuation prompts. Prebuilt runs
 measure only the current invocation and have no model time or usage.
 
+For live runs, `dispatch.json` and `report.json` (under `dispatch`) record
+`exit`, `timeout_seconds` and `timed_out`. The timeout applies to each runner
+invocation. A timeout stops further OpenCode nudges. DragonScale keeps captured
+output in the dispatch logs, grades the partial workspace and flags the timeout
+in the CLI summary and Markdown report. Token counts cover only reported usage
+before interruption.
+
 `trace.tokens` and `trace.total_tokens` sum reported Foo AI requests or
 OpenCode steps, including repeated and cached input and reasoning output.
 For generic JSON usage, the report labels the last usage record separately

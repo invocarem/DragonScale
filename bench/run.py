@@ -148,9 +148,11 @@ def main():
         dispatch_seconds = perf_counter() - dispatch_started
         stdout = res["stdout"].encode("utf-8")
         stderr = res["stderr"].encode("utf-8")
+        dispatch = {"exit": res["exit"], "timeout_seconds": args.timeout,
+                    "timed_out": res.get("timed_out", False)}
         (runs / "dispatch.json").write_text(json.dumps(
             {"runner": args.runner, "provider": provider_label, "model": model_label,
-             "workdir": str(sandbox), "exit": res["exit"],
+             "workdir": str(sandbox), **dispatch,
              "duration_seconds": dispatch_seconds,
              "nudges": res.get("nudges", 0),
              "stdout_bytes": len(stdout), "stderr_bytes": len(stderr)},
@@ -178,6 +180,7 @@ def main():
         report["foo_live"] = verify(sandbox, report["verdict"]["result"], live_provider)
     if not args.prebuilt:
         from bench import trace
+        report["dispatch"] = dispatch
         report["trace"] = trace.summarize(res["stdout"], res["stderr"], args.runner)
     report["timing"] = {
         "dispatch_seconds": dispatch_seconds,
@@ -197,6 +200,7 @@ def main():
         # lives in report.json for the machine interface).
         print(json.dumps({
             "score": report.get("score", {}).get("total"),
+            **({"timed_out": dispatch["timed_out"]} if not args.prebuilt else {}),
             **({"foo_live": report["foo_live"]} if "foo_live" in report else {}),
             **({"status": report["verdict"]["result"]} if vision else {}),
             "defects": report["verdict"]["reasons"],
