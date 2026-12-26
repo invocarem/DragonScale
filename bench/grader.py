@@ -1049,6 +1049,10 @@ def grade(sandbox: Path, scenario: Path, label: str, seed: int = 42,
         from bench.repair import grade_repairs
         return grade_repairs(sandbox, scenario, report)
 
+    if scenario.name == "dragonscale-from-docs":
+        from bench.dragonscale_docs import evaluate
+        return evaluate(sandbox, scenario, report)
+
     if scenario.name == "foo-from-docs":
         from bench.foo_docs import grade_foo_docs
         return grade_foo_docs(sandbox, scenario, report)
@@ -1229,6 +1233,9 @@ def render_markdown(report: dict) -> str:
         lines += render_results(report)
     elif "exact_cover" in report:
         from bench.exact_cover import render_results
+        lines += render_results(report)
+    elif "dragonscale_docs" in report:
+        from bench.dragonscale_docs import render_results
         lines += render_results(report)
     elif "foo_docs" in report:
         from bench.foo_docs import render_results

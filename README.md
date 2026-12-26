@@ -45,6 +45,23 @@ hidden checks run. The fixture covers only the CLI and its agent logic.
 The score is the share of hidden checks that pass, plus the public
 examples.
 
+**Scenario 6 · [`dragonscale-from-docs`](scenarios/dragonscale-from-docs/prompt.md)**
+
+Rebuild the [offline v1 CLI](scenarios/dragonscale-from-docs/fixture/docs/README.md)
+for one small scenario, `increment`. The agent receives a specification,
+examples, a scripted executable and three public tests. The outer grader runs
+the submitted `bench/` package in temporary projects. It checks scores,
+verdicts, logs, file changes and exit status against 19 independent controls.
+The rebuilt CLI never grades its own rebuild. The inner runs need no provider.
+
+Each hidden control is worth 5 points. Passing submitted tests add 3 and a
+clean repository with at least two commits adds 2. All hidden controls and
+public examples must pass for PASS. The grader restores the supplied fixture
+for evaluation and reads only `bench/` and `tests/test_submission.py` from
+the submission, plus Git state. Use an isolated host or container for untrusted
+submissions. Temporary directories and a minimal environment do not restrict
+filesystem or network access.
+
 ## Layout
 
 ```
@@ -62,6 +79,7 @@ bench/
   diagram.py         # seeded state machines and PNG rendering
   vision.py          # image receipt, transcription and simulator checks
   foo_docs.py        # checks for a Foo AI rebuilt from its specification
+  dragonscale_docs.py # independent controls for the offline benchmark CLI
   trace.py           # tool-call log parser (diagnostic)
   tests/             # canonical pytest suite
 scripts/             # smoke fixtures (known-good / broken) — withheld, private
@@ -133,6 +151,13 @@ cd ~/code/DragonScale
 # rebuild Foo AI from its specification
 .venv/bin/python bench/run.py --scenario foo-from-docs --label foo-docs-001 \
     --runner foo-ai --provider my-provider --timeout 3600
+
+# rebuild the offline benchmark with a real agent
+.venv/bin/python -m bench.run --scenario dragonscale-from-docs --label dragonscale-docs-001 \
+    --runner foo-ai --foo-ai-launch ~/code/foo-ai/foo-ai.toml --timeout 5800
+
+# check the grader against the reference, planted faults and an empty submission
+.venv/bin/python -m pytest -q bench/tests/test_dragonscale_docs.py
 
 # vision run with a provider that supports viewing workspace images
 .venv/bin/python bench/run.py --scenario vision-diagram --label vision-001 \

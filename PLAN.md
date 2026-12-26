@@ -1,6 +1,6 @@
 # DragonScale scenario roadmap
 
-**Implemented — `fix-flappsy-bugs`, `knuth-exact-cover`, `vision-diagram` and `foo-from-docs`**
+**Implemented — `fix-flappsy-bugs`, `knuth-exact-cover`, `vision-diagram`, `foo-from-docs` and `dragonscale-from-docs`**
 
 The existing `flappy-build` scenario remains the baseline. The current priority
 is to finish the [`foo-from-docs` baseline](scenarios/foo-from-docs/prompt.md).
@@ -22,7 +22,7 @@ Keep grading reproducible, with executable checks and no LLM judge.
 | 7 | [`compiler-build`](#7-compiler-build) | Can it implement a language with interacting rules? | Differential tests against a reference interpreter |
 | 8 | [`foo-from-docs`](scenarios/foo-from-docs/prompt.md) | Can it rebuild the Foo AI CLI from its documents? | Console checks and optional live coding task |
 | 9 | [`foo-gui`](#9-foo-gui-proposed) | Can it build a working interface around a supplied agent? | Browser interactions against scripted agent events |
-| 10 | [`dragonscale-from-docs`](#10-dragonscale-from-docs-proposed) | Can it rebuild the benchmark from its specification? | Independent checks of scores, verdicts and run records |
+| 10 | [`dragonscale-from-docs`](#10-dragonscale-from-docs) | Can it rebuild the benchmark from its specification? | Independent checks of scores, verdicts and run records |
 
 ## 1. fix-flappsy-bugs
 
@@ -185,80 +185,56 @@ prompt, see streamed text, approve or deny a tool call, cancel a turn and
 resume a session after reloading. Check whether a denied command ran or a
 cancelled turn kept streaming.
 
-## 10. dragonscale-from-docs (proposed)
+## 10. dragonscale-from-docs
 
-**Deferred until the `foo-from-docs` baseline is recorded.** Keep the two
-experiments separate. One asks an agent to rebuild the Foo AI console program.
-The other asks it to build a benchmark that can reliably judge someone else's
-work. A successful rebuild should let a reviewer reproduce a score and tell
-whether the agent finished, timed out or left incomplete evidence.
+[The first version](scenarios/dragonscale-from-docs/prompt.md) measures whether
+an agent can build a benchmark that grades another program. The
+[reading guide](scenarios/dragonscale-from-docs/fixture/docs/README.md) links
+the versioned specification and examples. It deliberately limits the rebuild
+to one small scenario, prebuilt grading and scripted Foo AI dispatch. The
+offline subset has its own rubric and rejects existing labels to preserve
+evidence. It excludes other runners, game solvers, vision and live providers.
 
-### First version
+The evaluator uses [independent observations](scenarios/dragonscale-from-docs/hidden/test_hidden.py)
+and a [reference control](scenarios/dragonscale-from-docs/hidden/reference/bench/run.py).
+Only the prompt and fixture go to the model. The reference implementation,
+private inputs and expected outcomes stay outside its project.
 
-Give the agent a versioned snapshot of DragonScale's public specification,
-one small example scenario, a scripted Foo AI executable, sample logs and
-reports, and public contract tests. Withhold DragonScale's source, private
-controls and expected answers. Follow the [Foo rebuild scope document](scenarios/foo-from-docs/fixture/reference.md)
-when writing the new fixture's `reference.md`.
+| Area | Points | Evidence |
+|---|---:|---|
+| Grading | 25 | Correct, broken, missing and partial submissions, including a failed gate at 80 |
+| Dispatch | 15 | Exact invocation, nonzero exit, retained partial logs and grading after timeout |
+| Tests | 15 | Mixed failures, errors alone, invalid suites and changed test IDs |
+| CLI and workspace | 10 | Flag validation, source preservation and collision refusal |
+| Metrics | 10 | Parent and child usage, absent usage and timings |
+| Reports | 10 | Consistent JSON, Markdown and stdout |
+| Reproducibility | 10 | Same-seed replay, changed inputs and byte hashes |
+| Engineering | 5 | Submitted tests and clean Git history |
 
-Ask for a Python CLI that grades an existing submission with `--prebuilt`
-and runs a fresh task with `--runner foo-ai` against the scripted executable.
-Both paths must produce machine-readable JSON and a readable Markdown report.
-Use no live provider, credentials or network. Leave terminal emulation, game
-solvers, image generation and other runners outside the first version.
+All 19 controls and three public examples are required for PASS. The
+[regression suite](bench/tests/test_dragonscale_docs.py) checks the reference,
+a submission with planted faults and an empty project claiming full marks.
+Reports record hashes for the prompt, fixture, reference, public suite,
+hidden suite and scoring module.
 
-### Documentation to write first
+### Baseline and pilot
 
-Create `scenarios/dragonscale-from-docs/fixture/docs/README.md` as a reading
-guide. Describe observable behavior and give worked examples for one
-successful run and one interrupted run. The planned documents below live in
-the same directory.
+The earlier deferral was tied to the Foo rebuild. Work on this offline
+scenario began while the next Foo rebuild was running. Keep the two
+measurements separate.
 
-| Planned document | Questions the specification must answer |
-|---|---|
-| `architecture.md`, `scenario.md` | What happens from setup through grading? Which files are supplied, generated or private? |
-| `command-line.md`, `workspace.md` | Which flags, defaults, exit codes and paths apply? When must a command refuse to overwrite evidence? |
-| `dispatch.md` | How is Foo launched? What survives a timeout? How does offline grading differ? |
-| `grading.md` | How do test outcomes, mutation checks, partial credit and mandatory gates determine score and verdict? |
-| `metrics.md`, `reports.md` | Which usage lines count? How are missing values, timings, defects and partial results represented? |
-| `reproducibility.md` | Which inputs are hashed? Which fields must agree across reruns with the same seed and version? |
-
-### Independent grading
-
-The trusted outer evaluator runs the candidate CLI in a disposable workspace.
-Keep the answer key outside that workspace. Compare its reports, exit status
-and file changes with independently worked examples. The candidate's own
-verdict is an output to check. Only the outer evaluator awards points.
-
-| Hidden control | Required observation |
-|---|---|
-| Known good and broken submissions | Exact expected scores and verdicts, including a high score with a failed mandatory gate |
-| Empty suite or collection error | No credit for passing tests |
-| Mutation causes both an assertion failure and a TypeError | Credit the assertion if the original suite passed and the same tests ran |
-| Mutation causes only a TypeError | No detection credit |
-| Scripted runner prints usage, then stalls | Preserve partial logs and usage, flag the timeout and grade available work |
-| Parent and `[review]` usage lines | Count each request once. Missing usage stays unavailable |
-| Prebuilt source equals the destination | Refuse the operation and preserve a sentinel file |
-| Same submission and seed twice | Identical scores, verdicts and component results. Ignore timestamps and measured durations |
-
-Proposed weights out of 100 are grading and verdicts 25, dispatch and timeouts
-15, test execution 15, CLI and workspace 10, metrics 10, reports 10,
-reproducibility 10, and submitted tests and Git discipline 5. Require correct
-control verdicts, visible timeouts, preserved evidence and deterministic scores
-to pass. Calibrate the weights and gates before freezing v1.
-
-### Pickup checklist
-
-- [ ] Record the `foo-from-docs` baseline with model, revisions, seed, budget,
-      usage, outcome and report location. Note unclear requirements found during the run.
-- [ ] Write the core specification and check the worked examples against the
-      current CLI. Resolve discrepancies before freezing the fixture.
-- [ ] Build good and deliberately faulty controls. Verify the trusted evaluator
-      catches each planted defect and accepts the reference implementation.
-- [ ] Freeze the fixture, tests and rubric under `scenarios/dragonscale-from-docs/`
-      and record their hashes. Run one pilot from the public materials alone.
-- [ ] Classify failures as implementation defects, documentation gaps or grader
-      defects. Version changes that affect comparisons.
+- `~/DragoScaleRuns/foo-from-docs-002/report.json` records DeepSeek-V4.1-Flash-1214,
+  seed 42, 5,200 seconds, 18,298,465 reported tokens and 97.8/100. The agent
+  timed out during review. The one-shot HTTP error had an extra leading
+  newline. The fixture explicitly describes the interactive newline but
+  leaves the one-shot case implicit. Exact working-tree revisions were not
+  recorded for that attempt.
+- [x] Specify the offline subset, exercise both examples and check the grader
+  against known controls.
+- [ ] Record a completed Foo rebuild baseline and a separate model pilot of
+  this scenario with revisions, budgets, usage, scores and report paths.
+- [ ] Classify pilot failures as implementation, specification or grading
+  problems before freezing the rubric for comparisons.
 
 If v1 distinguishes implementations reliably, add grading for
 `knuth-exact-cover` and `fix-flappsy-bugs` in v2. Later, ask the rebuilt
