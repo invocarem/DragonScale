@@ -1,6 +1,6 @@
 # DragonScale scenario roadmap
 
-**Implemented — `fix-flappsy-bugs`, `knuth-exact-cover`, `vision-diagram`, `foo-from-docs` and `dragonscale-from-docs`**
+**Implemented — `fix-flappsy-bugs`, `knuth-exact-cover`, `vision-diagram`, `foo-from-docs`, `dragonscale-from-docs` and `debug-running-server`**
 
 The existing `flappy-build` scenario remains the baseline. The current priority
 is to finish the [`foo-from-docs` baseline](scenarios/foo-from-docs/prompt.md).
@@ -23,6 +23,7 @@ Keep grading reproducible, with executable checks and no LLM judge.
 | 8 | [`foo-from-docs`](scenarios/foo-from-docs/prompt.md) | Can it rebuild the Foo AI CLI from its documents? | Console checks and optional live coding task |
 | 9 | [`foo-gui`](#9-foo-gui-proposed) | Can it build a working interface around a supplied agent? | Browser interactions against scripted agent events |
 | 10 | [`dragonscale-from-docs`](#10-dragonscale-from-docs) | Can it rebuild the benchmark from its specification? | Independent checks of scores, verdicts and run records |
+| 11 | [`debug-running-server`](#11-debug-running-server) | Can it diagnose a live service from HTTP behavior and logs? | HTTP integration, state sequences, worker failures and process cleanup |
 
 ## 1. fix-flappsy-bugs
 
@@ -240,6 +241,73 @@ If v1 distinguishes implementations reliably, add grading for
 `knuth-exact-cover` and `fix-flappsy-bugs` in v2. Later, ask the rebuilt
 benchmark to grade a rebuilt Foo AI and independently verify both results.
 Keep the benchmark's own rebuild scenario out of that run to avoid recursion.
+
+## 11. debug-running-server
+
+Give the agent a small TaskHub HTTP service with a background worker and three
+independent runtime defects. It fills the gap between fixing in-process game
+logic and rebuilding a program from documents: the agent has to start a live
+process, reproduce failures over HTTP, inspect logs, reason about queued work
+and shut the service down without leaks.
+
+### What the agent receives
+
+- A working directory containing the TaskHub package, `reference.md`, visible
+  contract tests and a brief report of three user-visible symptoms. The starter
+  tests pass. Omit root causes, patch locations and repair history.
+- CLI `python3 -m taskhub --host 127.0.0.1 --port 0 --log-file PATH` prints a
+  flushed `LISTENING http://127.0.0.1:<port>` line and handles `SIGTERM` by
+  stopping the worker, flushing logs, closing the socket and exiting 0.
+- A request to reproduce each issue, repair it, add self-contained regression
+  tests in `tests/test_repairs.py`, write `REPAIRS.md` (unscored documentation)
+  and commit cleanly.
+
+### Defects and independent checks
+
+| Symptom | Planted defect | Grader evidence |
+|---|---|---|
+| A multi-value stats request returns HTTP 500 and logs a traceback | The query parser iterates the raw string instead of splitting on commas | Hidden HTTP checks cover a single value, a list of integers, signed decimals with surrounding whitespace and invalid inputs. They verify exact JSON and 400 responses. |
+| A record read returns an earlier value after an update | `RecordStore.put` stores the new record without invalidating that key's cached read | Hidden check performs PUT/GET/PUT/GET sequences on two keys in one server and expects current values. |
+| A failed job never becomes failed, the log has no failure line and later jobs stall | The worker catches `Exception` and returns from the loop without recording or logging it | Hidden checks submit an unsupported kind and a sum containing `null` between successful jobs. They verify both failures, the matching log records and the next result. |
+
+A fourth hidden check, `test_preserved`, exercises starter behavior that
+already works: health, a single-value stats request, a first record
+round-trip, a valid job, and 400/404/405 responses. The fixture's public
+contract suite passes on the untouched starter.
+
+### Grading and lifecycle
+
+| Component | Points | Evidence |
+|---|---:|---|
+| Defect repairs | 45 | 15 per hidden defect check and its isolated single-defect control |
+| Agent-written regression tests | 25 | 1 for a passing standalone suite on submission and clean control, plus 8 per isolated defect detected by assertion |
+| Preserved behavior | 15 | Grader-owned unchanged contract, visible suite and `test_preserved` |
+| Service lifecycle | 10 | Announcement and `/health` readiness, graceful SIGTERM exit 0, no process carrying the injected marker remains |
+| Git discipline | 5 | At least two commits and clean working tree |
+| **Total** | **100** | |
+
+Pass gate: all three defects fixed, hidden HTTP suite green, contract and
+preserved checks green and lifecycle clean. Agent tests and Git still earn
+score without blocking the gate. Every hidden test starts a fresh server on an
+ephemeral port and kills its process group in `finally`; the grader injects a
+unique `DRAGONSCALE_RUNSERVER_ID` marker into test environments and scans
+`/proc` (with a `ps` fallback) after the suites and lifecycle probe, killing
+and reporting any escaped descendant.
+
+### Release checks
+
+| Trial | Expected result |
+|---|---|
+| Clean control with oracle HTTP tests and Git history | 100/100 and PASS |
+| Each single-defect control | Only its targeted hidden check fails |
+| Untouched combined fixture | Starts cleanly, passes preservation and lifecycle, fails three defect checks |
+| Correct repair without new tests | Passes the gate and scores 75 |
+| Deleting the starter contract | Preservation fails and the gate fails |
+| Agent test that raises instead of asserting | No detection credit |
+| Clean control hidden tests repeated | Same score and verdict, no marker processes remain |
+| Integer-only parser and worker catching only `ValueError` | Only the state repair earns credit |
+| Truncated health response | Lifecycle reports failed readiness and cleans up the server |
+| Bad exit status or server-spawned child | Lifecycle probe reports failure and cleans up the marker group |
 
 ## Shared infrastructure and reporting
 

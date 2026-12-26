@@ -77,6 +77,33 @@ def _child_hook(parent_pid: int):
     return hook
 
 
+def spawn(cmd, *, cwd=None, env=None, stdout=subprocess.PIPE,
+          stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=None, encoding=None):
+    """Start a long-running child with the same group + parent-death guards.
+
+    Unlike ``run``, the caller owns the lifetime: reap the child and call
+    ``release(pgid)`` so the atexit guard stops tracking a recycled group id.
+    """
+    argv = [str(c) for c in cmd]
+    kwargs = {}
+    if _POSIX:
+        kwargs["start_new_session"] = True
+        if _LIBC is not None and threading.active_count() == 1:
+            kwargs["preexec_fn"] = _child_hook(os.getpid())
+    child = subprocess.Popen(argv, cwd=str(cwd) if cwd else None, env=env,
+                             stdin=stdin, stdout=stdout, stderr=stderr,
+                             text=text, encoding=encoding, **kwargs)
+    with _LIVE_LOCK:
+        _LIVE.add(child.pid)
+    return child
+
+
+def release(pgid: int) -> None:
+    """Stop tracking a long-running group once its leader has been reaped."""
+    with _LIVE_LOCK:
+        _LIVE.discard(pgid)
+
+
 def run(cmd, *, cwd=None, env=None, timeout=None, input=None, stdin=None,
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding=None):
     """Run cmd as its own process group; kill the group on timeout/interrupt.

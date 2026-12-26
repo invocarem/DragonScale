@@ -63,6 +63,15 @@ the submission, plus Git state. Use an isolated host or container for untrusted
 submissions. Temporary directories and a minimal environment do not restrict
 filesystem or network access.
 
+**Scenario 7 · [`debug-running-server`](scenarios/debug-running-server/prompt.md)**
+
+Repair three runtime defects in a small standard-library HTTP service with a
+background worker: a live request returns HTTP 500, records return stale values
+after updates and the worker silently drops failures. The grader starts the
+service on an ephemeral port, runs hidden HTTP integration checks, preserves
+the public contract and verifies a clean shutdown with no orphan processes.
+The service and its worker run in Python 3.11+ with the standard library only.
+
 ## Layout
 
 ```
@@ -81,6 +90,7 @@ bench/
   vision.py          # image receipt, transcription and simulator checks
   foo_docs.py        # checks for a Foo AI rebuilt from its specification
   dragonscale_docs.py # independent controls for the offline benchmark CLI
+  running_server.py  # service lifecycle, HTTP repair controls and process cleanup
   trace.py           # tool-call log parser (diagnostic)
   tests/             # canonical pytest suite
 scripts/             # smoke fixtures (known-good / broken) — withheld, private
@@ -345,6 +355,36 @@ or setup and teardown errors.
 Run `.venv/bin/python -m pytest bench/tests/test_repair.py -q` for the control
 matrix. The grading harness runs submitted code locally, so use an isolated
 environment for untrusted submissions.
+
+### debug-running-server
+
+The repair gate requires all three fixes, the unchanged passing starter
+contract, preserved HTTP behavior and a clean service lifecycle. A clean
+lifecycle means the server starts and announces its ephemeral port, `/health`
+becomes ready, `SIGTERM` exits with status 0 and no marked process remains
+after hidden, agent or lifecycle checks. Agent tests and Git earn score
+without gating. The report shows each defect separately from the submitting
+agent's ability to detect it.
+
+| Component | Points | Evidence |
+|---|---:|---|
+| Repairs | 45 | 15 each for runtime statistics HTTP, stateful record reads and background worker failure handling |
+| Regression tests | 25 | 1 for a passing standalone `tests/test_repairs.py` on the submission and clean build, plus 8 per isolated defect detected by assertion |
+| Preservation | 15 | Unchanged starter contract and preserved unaffected HTTP behavior |
+| Lifecycle | 10 | Startup announcement, health readiness, graceful `SIGTERM` exit and no orphan processes |
+| Git | 5 | At least two commits and a clean working tree |
+
+A defect is detected if at least one previously passing test fails by
+assertion. Other test failures can coexist with that assertion but earn no
+credit on their own. The same tests must run without skips, collection errors
+or setup and teardown errors. Each check starts the submitted service with the
+standard library on loopback and an ephemeral port; the harness kills the
+whole process group on every timeout and teardown path, then scans an injected
+environment marker for escaped descendants.
+
+Run `.venv/bin/python -m pytest bench/tests/test_running_server.py -q` for the
+control matrix. The grading harness runs submitted code locally, so use an
+isolated environment for untrusted submissions.
 
 ### flappy-build
 

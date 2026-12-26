@@ -1060,6 +1060,10 @@ def grade(sandbox: Path, scenario: Path, label: str, seed: int = 42,
         from bench.foo_docs import grade_foo_docs
         return grade_foo_docs(sandbox, scenario, report)
 
+    if scenario.name == "debug-running-server":
+        from bench.running_server import grade_running_server
+        return grade_running_server(sandbox, scenario, report)
+
     visible = _pytest_result(sandbox, scenario / "fixture" / "tests" / "test_contract.py")
     report["visible_tests"] = {"passed": visible["passed"], "failed": visible["failed"],
                                "errors": visible["errors"], "exit": visible["exit"],
@@ -1242,6 +1246,9 @@ def render_markdown(report: dict) -> str:
         lines += render_results(report)
     elif "foo_docs" in report:
         from bench.foo_docs import render_results
+        lines += render_results(report)
+    elif "lifecycle" in report:
+        from bench.running_server import render_results
         lines += render_results(report)
     else:
         lines += _game_details(report)
