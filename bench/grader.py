@@ -19,6 +19,8 @@ import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
 
+from bench import proc
+
 ROOT = Path(__file__).resolve().parent.parent
 VENV_PY = ROOT / ".venv" / "bin" / "python"
 SOLVER_WIDTH = 80
@@ -27,10 +29,11 @@ SOLVER_HEIGHT = 24
 
 def _run(cmd, cwd=None, env=None, timeout=600, *, headless=False):
     try:
-        r = subprocess.run([str(c) for c in cmd], cwd=str(cwd) if cwd else None,
-                           env=env, capture_output=True, text=True, timeout=timeout,
-                           input="" if headless else None,
-                           start_new_session=headless)
+        # bench.proc: own process group, whole group killed on timeout, no
+        # orphaned pytest/solver left spinning after a grader timeout.
+        r = proc.run([str(c) for c in cmd], cwd=str(cwd) if cwd else None,
+                     env=env, timeout=timeout,
+                     input="" if headless else None)
         return {"exit": r.returncode, "output": r.stdout, "stderr": r.stderr}
     except subprocess.TimeoutExpired:
         return {"exit": -1, "output": "", "stderr": f"TIMEOUT {timeout}s"}

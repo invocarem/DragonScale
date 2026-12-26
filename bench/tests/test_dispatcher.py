@@ -36,7 +36,7 @@ def test_timeout_stops_nudges(tmp_path, monkeypatch, completed):
             return SimpleNamespace(returncode=0, stdout='{"sessionID":"s"}\n', stderr="")
         raise subprocess.TimeoutExpired(cmd, 5, output=b'{"sessionID":"s"}\n')
 
-    monkeypatch.setattr(dispatcher.subprocess, "run", fake_run)
+    monkeypatch.setattr(dispatcher.proc, "run", fake_run)
     monkeypatch.setattr(dispatcher, "_find_binary", lambda *a: "opencode")
     prompt = tmp_path / "prompt.md"
     prompt.write_text("task")
@@ -181,7 +181,7 @@ def test_dispatch_foo_ai(monkeypatch, tmp_path, provider, model):
         return SimpleNamespace(returncode=0, stdout="Foo AI · selected · model-id\n",
                                stderr="")
 
-    monkeypatch.setattr(dispatcher.subprocess, "run", fake_run)
+    monkeypatch.setattr(dispatcher.proc, "run", fake_run)
     result = dispatcher.dispatch_foo_ai(sandbox, prompt, provider, model, timeout=11,
                                         launch=Path(launch.name))
     assert result == {"exit": 0, "stdout": "Foo AI · selected · model-id\n", "stderr": "",

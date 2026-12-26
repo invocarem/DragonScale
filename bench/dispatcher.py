@@ -25,6 +25,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from bench import proc
+
 # Env vars that carry the parent Hermes session's identity/context.
 # Strip them so the bench model runs clean-room.
 HERMES_ENV_PREFIXES = ("HERMES_",)
@@ -79,10 +81,11 @@ def _prepare_task(sandbox: Path, prompt_path: Path) -> str:
 
 def _run(cmd, cwd, timeout, *, env=None, encoding=None, stdin=None):
     try:
-        r = subprocess.run([str(c) for c in cmd], cwd=str(cwd),
-                           capture_output=True, text=True, timeout=timeout,
-                           env=env if env is not None else clean_env(),
-                           encoding=encoding, stdin=stdin)
+        # bench.proc: agent CLIs spawn whole trees (node/python workers); a
+        # timed-out dispatch must take the tree down, not just the top pid.
+        r = proc.run([str(c) for c in cmd], cwd=str(cwd), timeout=timeout,
+                     env=env if env is not None else clean_env(),
+                     encoding=encoding, stdin=stdin)
         return {"exit": r.returncode, "stdout": r.stdout, "stderr": r.stderr}
     except subprocess.TimeoutExpired as exc:
         # Even in text mode a timeout can return bytes cut mid-character.

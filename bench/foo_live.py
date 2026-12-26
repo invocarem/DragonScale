@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from bench import proc
 from bench.foo_docs import child_env
 
 LIMIT = 12
@@ -137,8 +138,8 @@ def check_files(workspace, env):
         if not file.is_file() or file.resolve().parent != workspace.resolve():
             return f"Missing local {name}"
     clean = dict(env, PYTHONPATH=str(workspace))
-    tests = subprocess.run([sys.executable, "-S", "-P", "-m", "unittest", "test_convert"],
-                           cwd=workspace, env=clean, input=b"", capture_output=True, timeout=20)
+    tests = proc.run([sys.executable, "-S", "-P", "-m", "unittest", "test_convert"],
+                     cwd=workspace, env=clean, input=b"", timeout=20, text=False)
     if tests.returncode or b"Ran 0 tests" in tests.stderr or b"Ran " not in tests.stderr:
         return "Generated unit tests did not pass"
     cases = [
@@ -148,9 +149,8 @@ def check_files(workspace, env):
         ("a,b\n", []),
     ]
     for data, expected in cases:
-        result = subprocess.run([sys.executable, "-I", "-S", "-X", "utf8", "convert.py"],
-                                cwd=workspace, env=clean, input=data.encode(), capture_output=True,
-                                timeout=10)
+        result = proc.run([sys.executable, "-I", "-S", "-X", "utf8", "convert.py"],
+                          cwd=workspace, env=clean, input=data.encode(), timeout=10, text=False)
         try:
             if result.returncode or json.loads(result.stdout) != expected:
                 return "Converter failed an independent CSV case"
@@ -174,10 +174,12 @@ def run_agent(sandbox, root, relay):
     thread = threading.Thread(target=relay.serve_forever, daemon=True)
     thread.start()
     try:
-        result = subprocess.run([sys.executable, "-S", "-P", "-m", "foo_ai", "--yes",
-                                 "--launch", str(launch), "--max-steps", str(LIMIT - 1), TASK],
-                                env=env, cwd=workspace, stdin=subprocess.DEVNULL,
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=300)
+        # proc.run: the agent CLI spawns its own tool subprocesses; killing
+        # only the top pid on timeout would strand them in the temp workspace.
+        result = proc.run([sys.executable, "-S", "-P", "-m", "foo_ai", "--yes",
+                           "--launch", str(launch), "--max-steps", str(LIMIT - 1), TASK],
+                          env=env, cwd=workspace, stdin=subprocess.DEVNULL,
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=300)
     finally:
         relay.shutdown()
         thread.join()

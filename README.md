@@ -56,7 +56,8 @@ The rebuilt CLI never grades its own rebuild. The inner runs need no provider.
 
 Each hidden control is worth 5 points. Passing submitted tests add 3 and a
 clean repository with at least two commits adds 2. All hidden controls and
-public examples must pass for PASS. The grader restores the supplied fixture
+public examples must pass for PASS. The grader allows 45 seconds for the
+public suite and 120 seconds for the submitted suite. It restores the supplied fixture
 for evaluation and reads only `bench/` and `tests/test_submission.py` from
 the submission, plus Git state. Use an isolated host or container for untrusted
 submissions. Temporary directories and a minimal environment do not restrict

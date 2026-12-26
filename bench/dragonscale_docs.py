@@ -40,9 +40,9 @@ sys.exit(0 if r.testsRun and r.wasSuccessful() and not r.skipped else 1)
 """
 
 
-def _suite(project, name, env):
+def _suite(project, name, env, *, timeout):
     result = grader._run([sys.executable, "-BS", "-c", _UNITTEST, name],
-                         cwd=project, env=env, timeout=45, headless=True)
+                         cwd=project, env=env, timeout=timeout, headless=True)
     try:
         counts = json.loads(result["output"].splitlines()[-1])
         if len(counts) != 4 or any(type(n) is not int or n < 0 for n in counts):
@@ -75,11 +75,11 @@ def evaluate(sandbox, scenario, report):
                    PYTEST_DISABLE_PLUGIN_AUTOLOAD="1", PYTHONDONTWRITEBYTECODE="1")
         hidden = report["hidden_tests"] = grader._pytest_result(
             root, scenario / "hidden/test_hidden.py", 240, details=True, base_env=env)
-        visible = report["visible_tests"] = _suite(project, "test_contract.py", env)
+        visible = report["visible_tests"] = _suite(project, "test_contract.py", env, timeout=45)
         own = sandbox / "tests/test_submission.py"
         if own.is_file() and not own.is_symlink():
             shutil.copyfile(own, project / "tests/test_submission.py")
-        submitted = report["model_tests"] = _suite(project, "test_submission.py", env)
+        submitted = report["model_tests"] = _suite(project, "test_submission.py", env, timeout=120)
 
     reasons = []
     components = {}
