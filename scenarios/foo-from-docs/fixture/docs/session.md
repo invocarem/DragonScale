@@ -22,7 +22,13 @@ System, always message 0 while the process is running. The content is the curren
 
 A subagent skill keeps its transcript in memory. Those messages are not appended here and are not written to another file. The parent stores the `run_skill` tool result. A slash invocation of a subagent stores the slash line as a user message and the child's answer as an assistant message. See [Skills](skills.md).
 
-User:
+Only a subagent slash invocation adds a local `subagent` field. Save the skill name and the arguments actually passed to the child, including any default task. Omit this field from both provider APIs.
+
+```json
+{"role": "user", "content": "/review", "subagent": {"name": "review", "arguments": "Review the uncommitted changes."}}
+```
+
+Ordinary user message:
 
 ```json
 {"role": "user", "content": "the stripped user text"}

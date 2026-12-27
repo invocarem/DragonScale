@@ -4,6 +4,7 @@ Each hidden check is one behavior of the console program. The score is the
 share of those checks that pass. Git is reported and does not change it.
 """
 
+import hashlib
 import os
 from pathlib import Path
 
@@ -27,9 +28,19 @@ def _cases(result):
     return passed, len(cases)
 
 
+def _fixture_hash(fixture):
+    digest = hashlib.sha256()
+    for path in sorted(fixture.rglob("*")):
+        if path.is_file() and not {"__pycache__", ".pytest_cache"}.intersection(path.parts):
+            digest.update(path.relative_to(fixture).as_posix().encode())
+            digest.update(path.read_bytes())
+    return digest.hexdigest()[:12]
+
+
 def grade_foo_docs(sandbox, scenario, report):
     report["scenario"] = scenario.name
     report["versions"]["rubric"] = grader._sha(Path(__file__))
+    report["versions"]["fixture"] = _fixture_hash(scenario / "fixture")
     report["versions"]["hidden_suite"] = grader._sha(scenario / "hidden" / "test_hidden.py")
     report["trace"] = None
     public = report["visible_tests"] = grader._pytest_result(

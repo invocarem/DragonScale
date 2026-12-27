@@ -503,8 +503,8 @@ def test_inline_skill(foo):
 
 
 def test_review_slash_command(foo):
-    agent = foo([answer("Nothing to review.")])
-    result = agent.run(stdin="/review\n/exit\n")
+    agent = foo([answer("Nothing to review."), answer("Done.")])
+    result = agent.run(stdin="/review\nThanks\n/exit\n")
     ok(result)
     request = agent.requests[0]
     assert request["messages"][0]["content"].startswith("You are a read-only code reviewer.")
@@ -513,8 +513,13 @@ def test_review_slash_command(foo):
     assert names == ["read_file", "list_dir", "grep", "shell"]
     assert "Nothing to review." in result.stdout
     messages = agent.session()
-    assert messages[-2] == {"role": "user", "content": "/review"}
-    assert messages[-1]["role"] == "assistant" and messages[-1]["content"] == "Nothing to review."
+    assert messages[-4] == {
+        "role": "user", "content": "/review",
+        "subagent": {"name": "review", "arguments": "Review the uncommitted changes."},
+    }
+    assert messages[-3]["role"] == "assistant" and messages[-3]["content"] == "Nothing to review."
+    assert messages[-2] == {"role": "user", "content": "Thanks"}
+    assert agent.requests[1]["messages"][1] == {"role": "user", "content": "/review"}
 
 
 def test_mcp(foo, tmp_path):
